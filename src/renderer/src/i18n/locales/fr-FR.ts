@@ -867,6 +867,7 @@ export const frFR: MessageTree = {
     desktopPetIdleVariants: 'Postures au repos',
     desktopPetPhysics: 'Physique de lancer',
     desktopPetReducedMotion: 'Réduire les animations',
+    desktopPetStartupAnimation: 'Animation de démarrage',
     desktopPetBubble: 'Bulle d’état',
     desktopPetBubbleTimeout: 'Durée d’affichage (s, 0 = pendant l’état)',
     desktopPetBubbleOpacity: 'Opacité de la bulle (%)',

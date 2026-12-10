@@ -13,7 +13,12 @@ import {
 } from './gate'
 
 const enabled = {
-  desktopPet: { enabled: true, activePackId: BUNDLED_PACK_ID, reducedMotion: false }
+  desktopPet: {
+    enabled: true,
+    activePackId: BUNDLED_PACK_ID,
+    reducedMotion: false,
+    startupAnimation: true
+  }
 }
 
 describe('bigfish startup gate', () => {
@@ -173,11 +178,20 @@ describe('bigfish startup gate', () => {
     expect(usesCinematicStartup({ mascotStyle: 'none', mascotUnlocked: false })).toBe(false)
   })
 
-  it('stays off when the pet is disabled or motion is reduced', () => {
+  it('stays off when the pet is disabled, boot is opted out, or motion is reduced', () => {
     expect(usesBigfishStartup(enabled, { mascotEnabled: false })).toBe(false)
     expect(usesBigfishStartup(enabled, { reducedMotion: true })).toBe(false)
+    expect(
+      usesBigfishStartup({ desktopPet: { ...enabled.desktopPet, startupAnimation: false } })
+    ).toBe(false)
+  })
+
+  it('keeps the pet reduced motion setting away from startup', () => {
     expect(usesBigfishStartup({ desktopPet: { ...enabled.desktopPet, reducedMotion: true } })).toBe(
-      false
+      true
     )
+    expect(
+      usesCinematicStartup({ desktopPet: { ...enabled.desktopPet, reducedMotion: true } })
+    ).toBe(true)
   })
 })

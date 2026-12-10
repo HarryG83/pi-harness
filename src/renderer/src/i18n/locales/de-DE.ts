@@ -868,6 +868,7 @@ export const deDE: MessageTree = {
     desktopPetIdleVariants: 'Leerlauf-Varianten',
     desktopPetPhysics: 'Wurfphysik',
     desktopPetReducedMotion: 'Bewegung reduzieren',
+    desktopPetStartupAnimation: 'Startanimation',
     desktopPetBubble: 'Statusblase',
     desktopPetBubbleTimeout: 'Anzeigedauer (Sek., 0 = während des Status)',
     desktopPetBubbleOpacity: 'Deckkraft der Blase (%)',

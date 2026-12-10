@@ -160,6 +160,11 @@ export interface DesktopPetSettings {
   bubbleOpacity: number
   /** Reduce motion: no random idle variants, no streaming-driven eat_token. */
   reducedMotion: boolean
+  /**
+   * Play the 大肥鱼 boot sequence on launch while no theme is selected.
+   * Separate from reducedMotion so the startup clip can be turned off alone.
+   */
+  startupAnimation: boolean
   /** Show how many agents/runs are active in the bubble. */
   showAgentCount: boolean
   /** Jelly pet color and motion. The shape is whichever jelly pack is active. */
@@ -183,6 +188,7 @@ export const DEFAULT_DESKTOP_PET_SETTINGS: Readonly<DesktopPetSettings> = Object
   bubbleTimeoutSeconds: 6,
   bubbleOpacity: 1,
   reducedMotion: false,
+  startupAnimation: true,
   showAgentCount: false,
   tibot: defaultTibotSettings()
 })
@@ -220,6 +226,8 @@ export function normalizeDesktopPetSettings(value: unknown): DesktopPetSettings 
     ),
     bubbleOpacity: clamp(raw.bubbleOpacity, 0.3, 1, d.bubbleOpacity),
     reducedMotion: typeof raw.reducedMotion === 'boolean' ? raw.reducedMotion : d.reducedMotion,
+    startupAnimation:
+      typeof raw.startupAnimation === 'boolean' ? raw.startupAnimation : d.startupAnimation,
     showAgentCount: typeof raw.showAgentCount === 'boolean' ? raw.showAgentCount : d.showAgentCount,
     tibot: normalizeTibotSettings(raw.tibot)
   }

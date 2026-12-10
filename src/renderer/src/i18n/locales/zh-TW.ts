@@ -838,6 +838,7 @@ export const zhTW: MessageTree = {
     desktopPetIdleVariants: '待機小動作',
     desktopPetPhysics: '拋擲物理效果',
     desktopPetReducedMotion: '減少動態',
+    desktopPetStartupAnimation: '開機動畫',
     desktopPetBubble: '狀態氣泡',
     desktopPetBubbleTimeout: '氣泡停留（秒，0 = 狀態期間常顯）',
     desktopPetBubbleOpacity: '氣泡不透明度（%）',

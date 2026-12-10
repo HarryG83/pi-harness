@@ -10,6 +10,7 @@ export interface BigfishStartupSettings {
     enabled?: boolean
     activePackId?: string
     reducedMotion?: boolean
+    startupAnimation?: boolean
   }
 }
 
@@ -94,8 +95,10 @@ export function startupBrandCopy(style: MascotStyle | null | undefined): Startup
 
 /**
  * The vendored boot sequence can play when the bundled 大肥鱼 pack is the
- * active desktop pet and that pet is turned on. A selected theme does not
- * use this path. Reduced motion keeps the short particle startup.
+ * active desktop pet, that pet is turned on, and its boot is not opted out.
+ * A selected theme does not use this path. Reduced motion keeps the short
+ * particle startup. The pet's own reduced motion is a display preference and
+ * does not gate startup; `startupAnimation` does.
  */
 export function usesBigfishStartup(
   settings: BigfishStartupSettings | null | undefined,
@@ -104,7 +107,7 @@ export function usesBigfishStartup(
   const mascotEnabled = options?.mascotEnabled ?? MASCOT_ENABLED
   if (!mascotEnabled || options?.reducedMotion) return false
   const pet = settings?.desktopPet
-  if (!pet?.enabled || pet.reducedMotion) return false
+  if (!pet?.enabled || pet.startupAnimation === false) return false
   return pet.activePackId === BUNDLED_PACK_ID
 }
 

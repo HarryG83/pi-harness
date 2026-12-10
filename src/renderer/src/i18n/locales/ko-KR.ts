@@ -859,6 +859,7 @@ export const koKR: MessageTree = {
     desktopPetIdleVariants: '대기 동작 변형',
     desktopPetPhysics: '던지기 물리 효과',
     desktopPetReducedMotion: '움직임 줄이기',
+    desktopPetStartupAnimation: '시작 애니메이션',
     desktopPetBubble: '상태 말풍선',
     desktopPetBubbleTimeout: '말풍선 표시 시간(초, 0 = 상태 유지 중 표시)',
     desktopPetBubbleOpacity: '말풍선 불투명도(%)',

@@ -865,6 +865,7 @@ export const enUS = {
     desktopPetIdleVariants: 'Idle variants',
     desktopPetPhysics: 'Throw physics',
     desktopPetReducedMotion: 'Reduced motion',
+    desktopPetStartupAnimation: 'Startup animation',
     desktopPetBubble: 'Status bubble',
     desktopPetBubbleTimeout: 'Bubble timeout (s, 0 = while active)',
     desktopPetBubbleOpacity: 'Bubble opacity (%)',

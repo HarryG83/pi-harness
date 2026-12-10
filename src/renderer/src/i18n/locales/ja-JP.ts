@@ -859,6 +859,7 @@ export const jaJP: MessageTree = {
     desktopPetIdleVariants: '待機バリエーション',
     desktopPetPhysics: '投げたときの物理演算',
     desktopPetReducedMotion: '視覚効果を減らす',
+    desktopPetStartupAnimation: '起動アニメーション',
     desktopPetBubble: 'ステータスバブル',
     desktopPetBubbleTimeout: 'バブル表示時間（秒、0 = 状態の間表示）',
     desktopPetBubbleOpacity: 'バブルの不透明度（%）',

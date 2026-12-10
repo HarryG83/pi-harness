@@ -867,6 +867,7 @@ export const ruRU: MessageTree = {
     desktopPetIdleVariants: 'Варианты в покое',
     desktopPetPhysics: 'Физика при броске',
     desktopPetReducedMotion: 'Меньше анимации',
+    desktopPetStartupAnimation: 'Анимация запуска',
     desktopPetBubble: 'Подсказка состояния',
     desktopPetBubbleTimeout: 'Время показа (с, 0 = пока статус активен)',
     desktopPetBubbleOpacity: 'Непрозрачность подсказки (%)',

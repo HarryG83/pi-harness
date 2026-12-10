@@ -114,6 +114,12 @@ const bubbleOpacityPercent = computed({
       <PropertyRow :label="$t('settings.desktopPetReducedMotion')">
         <Switch v-model="pet.reducedMotion" :label="$t('settings.desktopPetReducedMotion')" />
       </PropertyRow>
+      <PropertyRow :label="$t('settings.desktopPetStartupAnimation')">
+        <Switch
+          v-model="pet.startupAnimation"
+          :label="$t('settings.desktopPetStartupAnimation')"
+        />
+      </PropertyRow>
     </div>
     </div>
 

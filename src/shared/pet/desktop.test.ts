@@ -58,6 +58,13 @@ describe('defaultDesktopPetSettings', () => {
     )
     expect(normalizeDesktopPetSettings({ activePackId: 42 }).activePackId).toBe(BUNDLED_PACK_ID)
   })
+
+  it('keeps the startup animation on by default and apart from reduced motion', () => {
+    expect(defaultDesktopPetSettings().startupAnimation).toBe(true)
+    expect(normalizeDesktopPetSettings({ startupAnimation: false }).startupAnimation).toBe(false)
+    expect(normalizeDesktopPetSettings({ startupAnimation: 'no' }).startupAnimation).toBe(true)
+    expect(normalizeDesktopPetSettings({ reducedMotion: true }).startupAnimation).toBe(true)
+  })
 })
 
 describe('isProtectedPackId', () => {
