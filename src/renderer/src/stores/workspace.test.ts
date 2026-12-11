@@ -543,11 +543,26 @@ describe('workspace projects', () => {
       session('newest', root, '2026-01-03T00:00:00.000Z'),
       session('active', root, '2026-01-02T00:00:00.000Z')
     ]
-    sessions.selectSession('active')
+    sessions.markActive('active')
     workspace.projectRoots = [root]
 
     const group = workspace.sessionProjectGroups.find((g) => g.projectKey === projectIdentityKey(root))
     expect(group?.sessions.map((s) => s.id)).toEqual(['active', 'newest', 'oldest'])
+  })
+
+  it('does not re-order sessions just from selecting one', () => {
+    const workspace = useWorkspaceStore()
+    const sessions = useSessionStore()
+    const root = '/code/a'
+    sessions.items = [
+      session('oldest', root, '2026-01-01T00:00:00.000Z'),
+      session('newest', root, '2026-01-03T00:00:00.000Z')
+    ]
+    workspace.projectRoots = [root]
+    sessions.selectSession('oldest')
+
+    const group = workspace.sessionProjectGroups.find((g) => g.projectKey === projectIdentityKey(root))
+    expect(group?.sessions.map((s) => s.id)).toEqual(['newest', 'oldest'])
   })
 
   it('archives sessions without deleting them from the Pi session store', () => {

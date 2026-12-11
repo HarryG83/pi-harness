@@ -13,6 +13,10 @@ export const useSessionStore = defineStore('sessions', () => {
   const error = ref<string | null>(null)
   const currentId = ref<string | null>(null)
   const currentProjectKey = ref<string | null>(null)
+  // The session the user last issued a prompt in ("active" session). Distinct
+  // from `currentId` (which follows click/tab selection) so that just clicking
+  // a session never re-orders the list.
+  const lastActiveId = ref<string | null>(null)
 
   const projects = computed(() => groupSessionsByProject(items.value))
   const currentProject = computed(
@@ -80,6 +84,10 @@ export const useSessionStore = defineStore('sessions', () => {
     if (session?.projectKey) currentProjectKey.value = session.projectKey
   }
 
+  function markActive(id: string | null) {
+    lastActiveId.value = id
+  }
+
   function addTransientSession(sessionId: string, cwd: string, firstMessage: string) {
     if (items.value.some((session) => session.id === sessionId)) return
     const timestamp = new Date().toISOString()
@@ -113,6 +121,7 @@ export const useSessionStore = defineStore('sessions', () => {
     error,
     currentId,
     currentProjectKey,
+    lastActiveId,
     projects,
     currentProject,
     current,
@@ -122,6 +131,7 @@ export const useSessionStore = defineStore('sessions', () => {
     selectProject,
     selectProjectKey,
     selectSession,
+    markActive,
     addTransientSession,
     removeTransientSession
   }

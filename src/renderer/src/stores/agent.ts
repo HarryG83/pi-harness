@@ -710,6 +710,7 @@ export const useAgentStore = defineStore('agent', () => {
         )
         void workspaceStore.bindCurrentSession(started.sessionId, bindingSnapshot)
         await promptQueuedOrRetry(started.sessionId, message, images)
+        useSessionStore().markActive(started.sessionId)
         return started.sessionId
       }
       const snap = await callApi(() => getApi().agent.state(sessionId))
@@ -755,6 +756,7 @@ export const useAgentStore = defineStore('agent', () => {
         )
         await promptQueuedOrRetry(sessionId, message, images, busyBehavior)
       }
+      useSessionStore().markActive(sessionId)
       return sessionId
     } catch (e) {
       error.value = getErrorMessage(e)

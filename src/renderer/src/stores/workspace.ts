@@ -327,7 +327,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         name: projectSettings.value[group.projectKey]?.name || group.name,
         sessions: [...group.sessions].sort(
           (a, b) =>
-            Number(b.id === sessions.currentId) - Number(a.id === sessions.currentId) ||
+            Number(b.id === sessions.lastActiveId) - Number(a.id === sessions.lastActiveId) ||
             Number(isSessionPinned(b.id)) - Number(isSessionPinned(a.id)) ||
             b.modified.localeCompare(a.modified)
         )
