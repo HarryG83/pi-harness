@@ -1602,4 +1602,67 @@ describe('PiRpcRuntime no-progress watchdog', () => {
     )
     expect(runtime.listRunning()).toEqual([])
   }, 15_000)
+
+  /** A short real-timer threshold so compaction stalls are observable without fake clocks. */
+  const useShortWatchdog = (): void => {
+    const paths = new Map<string, string>()
+    const sessions = {
+      cachePath: (id: string, file: string) => paths.set(id, file),
+      invalidate: () => {},
+      resolvePath: async (id: string) => paths.get(id) ?? null,
+      get: async () => ({ info: { cwd } })
+    } as unknown as SessionService
+    const runtimes = {
+      resolve: async (kind: string) => ({ valid: true, executablePath: `fixture-${kind}.exe` }),
+      environment: async () => ({}),
+      isChanging: () => false
+    } as unknown as RuntimeManager
+    runtime = new PiRpcRuntime(sessions, runtimes, {
+      configDir: () => config,
+      extensionPath: 'fixture-extension.mjs',
+      noProgressTimeoutMs: () => 150
+    })
+    runtime.attachWindow(
+      () =>
+        ({
+          isDestroyed: () => false,
+          webContents: { isDestroyed: () => false, send: windowSend }
+        }) as unknown as BrowserWindow
+    )
+  }
+  const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+  it('keeps a session alive through Pi compaction and converges it once the run stalls', async () => {
+    useShortWatchdog()
+    await startBusySession()
+    vi.useRealTimers()
+    piEmits({ type: 'auto_compaction_start' })
+    // Longer than the watchdog limit: compaction must not be mistaken for a stall.
+    await wait(400)
+    expect(failures()).toHaveLength(0)
+    expect(runtime.listRunning()).toEqual([SESSION_ID])
+    expect(await runtime.getAgentState(SESSION_ID)).not.toBeNull()
+    piEmits({ type: 'auto_compaction_end', result: { tokensBefore: 96_144 } })
+    // Compaction ended and the run went silent, so the watchdog must take over.
+    await converge()
+    expect(failures()).toHaveLength(1)
+    expect(String((failures()[0] as { message?: unknown }).message)).toContain(
+      'stopped making progress'
+    )
+    expect(runtime.listRunning()).toEqual([])
+  }, 15_000)
+
+  it('keeps a session alive while the prompt-led smart compaction runs', async () => {
+    useShortWatchdog()
+    await startBusySession()
+    vi.useRealTimers()
+    piEmits({ type: 'smart_compaction_start', tokens: 96_144, threshold: 90_000 })
+    await wait(400)
+    expect(failures()).toHaveLength(0)
+    expect(runtime.listRunning()).toEqual([SESSION_ID])
+    piEmits({ type: 'smart_compaction_end', status: 'succeeded' })
+    await converge()
+    expect(failures()).toHaveLength(1)
+    expect(runtime.listRunning()).toEqual([])
+  }, 15_000)
 })

@@ -89,6 +89,15 @@ const PI_PROGRESS_EVENTS = new Set([
   'tool_execution_end'
 ])
 const NO_PROGRESS_ERROR = 'Pi stopped making progress; resume this session to continue'
+/** Compaction is Pi-side work that emits no progress event until it finishes. */
+const COMPACTION_EVENTS = new Set([
+  'compaction_start',
+  'compaction_end',
+  'auto_compaction_start',
+  'auto_compaction_end',
+  'smart_compaction_start',
+  'smart_compaction_end'
+])
 interface LiveSession {
   id: string
   cwd: string
@@ -588,7 +597,11 @@ export class PiRpcRuntime implements HarnessAdapter {
     }
     this.broadcastRunning()
     try {
+      // Compaction runs inside Pi without emitting progress, so the watchdog must
+      // not converge (and stop the session) while it is summarizing.
+      this.clearNoProgress(live)
       await this.ensureSmartCompaction(live)
+      if (!wasBusy) this.armNoProgress(live)
       const result = await live.client.request({
         type: 'prompt',
         message,
@@ -1094,6 +1107,12 @@ export class PiRpcRuntime implements HarnessAdapter {
       else live.lastSnapshotAt = now
     }
     smartCompactionGate.observe(live.id, event as { type: string; [key: string]: unknown })
+    // Compaction is long Pi-side work with no progress events; keep the watchdog
+    // from converging the session, then re-arm it once compaction ends.
+    if (COMPACTION_EVENTS.has(String(event.type))) {
+      if (String(event.type).endsWith('_start')) this.clearNoProgress(live)
+      else this.armNoProgress(live)
+    }
     if (event.type === 'extension_ui_request') {
       if (['select', 'confirm', 'input', 'editor'].includes(String(event.method)))
         live.client.write({ type: 'extension_ui_response', id: event.id, cancelled: true })

@@ -456,8 +456,8 @@ test('ming portrait themes render full figures beside parchment conversation sur
     const sessionMenu = page.getByTestId('session-context-menu')
     await expect(sessionMenu).toBeVisible()
     await expect(sessionMenu).toHaveCSS('background-color', menuPaper)
-    await expect(sessionMenu.getByRole('menuitem')).toHaveCount(2)
-    await expect(sessionMenu.getByTestId('session-context-action-rename')).toBeFocused()
+    await expect(sessionMenu.getByRole('menuitem')).toHaveCount(3)
+    await expect(sessionMenu.getByTestId('session-context-action-pin')).toBeFocused()
     await sessionMenu.getByTestId('session-context-action-delete').hover()
     await page.screenshot({
       path: path.join(testInfo.outputDir, `${skin}-session-context-menu.png`)

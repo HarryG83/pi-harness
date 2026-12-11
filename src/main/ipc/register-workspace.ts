@@ -416,7 +416,8 @@ export function registerWorkspaceIpc(
       return showSessionMenu(
         win,
         parsed.data.locale ?? 'en-US',
-        parsed.data.canRename !== false
+        parsed.data.canRename !== false,
+        parsed.data.isPinned === true
       )
     })
   )
@@ -702,7 +703,8 @@ export function registerWorkspaceIpc(
 function showSessionMenu(
   win: BrowserWindow | null,
   locale: 'zh-CN' | 'en-US',
-  canRename: boolean
+  canRename: boolean,
+  isPinned: boolean
 ): Promise<SessionContextAction | null> {
   return new Promise((resolve) => {
     const labels = getSessionContextMenuLabels(locale, process.platform)
@@ -712,7 +714,14 @@ function showSessionMenu(
       settled = true
       resolve(action)
     }
-    const items: Electron.MenuItemConstructorOptions[] = []
+    const items: Electron.MenuItemConstructorOptions[] = [
+      {
+        id: isPinned ? 'unpin' : 'pin',
+        label: isPinned ? labels.unpin : labels.pin,
+        click: () => finish(isPinned ? 'unpin' : 'pin')
+      },
+      { type: 'separator' }
+    ]
     if (canRename) {
       items.push({ id: 'rename', label: labels.rename, click: () => finish('rename') })
     }

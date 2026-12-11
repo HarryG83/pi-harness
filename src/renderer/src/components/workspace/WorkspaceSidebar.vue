@@ -230,6 +230,14 @@ const sidebarMenuEntries = computed<SidebarMenuEntry[]>(() => {
   if (menu.kind === 'session') {
     const labels = getSessionContextMenuLabels(toNativeMenuLocale(locale.value), menuPlatform.value)
     const entries: SidebarMenuEntry[] = []
+    const pinned = workspace.isSessionPinned(menu.session.id)
+    entries.push({
+      type: 'action',
+      id: pinned ? 'unpin' : 'pin',
+      label: pinned ? labels.unpin : labels.pin,
+      testId: 'session-context-action-pin'
+    })
+    entries.push({ type: 'separator', id: 'pin-separator' })
     if (canRenameSession(menu.session)) {
       entries.push({
         type: 'action',
@@ -823,6 +831,8 @@ async function runSessionContextAction(session: SessionInfo, action: SessionCont
   if (action === 'rename') {
     renaming.value = { session }
     renameValue.value = sessionTitle(session)
+  } else if (action === 'pin' || action === 'unpin') {
+    workspace.setSessionPinned(session.id, action === 'pin')
   } else if (action === 'delete') {
     await deleteSession(session)
   }
