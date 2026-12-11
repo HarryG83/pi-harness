@@ -9,7 +9,12 @@ const mocks = vi.hoisted(() => ({
   userData: '',
   setDockIcon: vi.fn(),
   setWindowIcon: vi.fn(),
-  createFromPath: vi.fn()
+  createFromPath: vi.fn(),
+  spawnShellNotify: vi.fn()
+}))
+
+vi.mock('node:child_process', () => ({
+  execFile: mocks.spawnShellNotify
 }))
 
 vi.mock('electron', () => ({
@@ -25,7 +30,14 @@ vi.mock('electron', () => ({
 
 vi.mock('../services/logger', () => ({ log: { app: { warn: vi.fn() } } }))
 
-import { applyAppIcon, resetWindowIconCache, selectedAppIconPath, windowIconPath } from './app-icon'
+import {
+  applyAppIcon,
+  pruneWindowIconCache,
+  resetShellIconNotification,
+  resetWindowIconCache,
+  selectedAppIconPath,
+  windowIconPath
+} from './app-icon'
 
 const classic = { appIcon: 'classic', mascotStyle: 'none', mascotUnlocked: false } as const
 const originalPlatform = process.platform
@@ -44,6 +56,7 @@ beforeEach(() => {
   mocks.userData = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-harness-icon-'))
   mocks.createFromPath.mockReturnValue(fakeImage())
   resetWindowIconCache()
+  resetShellIconNotification()
   vi.clearAllMocks()
 })
 
@@ -71,11 +84,11 @@ describe('application icon', () => {
     ).toMatch(/quantum\.png$/)
   })
 
-  it.runIf(isWindows)('gives the window a multi-size .ico under userData', () => {
-    const iconPath = windowIconPath(classic)
-    expect(iconPath.endsWith('.ico')).toBe(true)
-    expect(iconPath.startsWith(mocks.userData)).toBe(true)
-    expect(isIcoBuffer(fs.readFileSync(iconPath))).toBe(true)
+  it.runIf(isWindows)('names the cached .ico after the artwork so the shell re-reads it', () => {
+    const first = windowIconPath(classic)
+    expect(first.endsWith('.ico')).toBe(true)
+    expect(path.basename(first)).toMatch(/^classic-[0-9a-f]{16}\.ico$/)
+    expect(isIcoBuffer(fs.readFileSync(first))).toBe(true)
   })
 
   it.runIf(isWindows)('reuses the cached .ico instead of re-rendering it', () => {
@@ -83,6 +96,27 @@ describe('application icon', () => {
     const before = fs.statSync(first).mtimeMs
     expect(windowIconPath(classic)).toBe(first)
     expect(fs.statSync(first).mtimeMs).toBe(before)
+  })
+
+  it.runIf(isWindows)('prunes earlier generations but keeps the current one', () => {
+    const keep = windowIconPath(classic)
+    const dir = path.dirname(keep)
+    const stale = path.join(dir, 'classic-0000000000000000.ico')
+    const legacy = path.join(dir, 'classic.ico')
+    fs.writeFileSync(stale, 'old')
+    fs.writeFileSync(legacy, 'old')
+    pruneWindowIconCache('classic', keep)
+    expect(fs.existsSync(stale)).toBe(false)
+    expect(fs.existsSync(legacy)).toBe(false)
+    expect(fs.existsSync(keep)).toBe(true)
+  })
+
+  it.runIf(isWindows)('leaves other icon styles alone when pruning', () => {
+    const keep = windowIconPath(classic)
+    const other = path.join(path.dirname(keep), 'ming-1111111111111111.ico')
+    fs.writeFileSync(other, 'other')
+    pruneWindowIconCache('classic', keep)
+    expect(fs.existsSync(other)).toBe(true)
   })
 
   it.runIf(isWindows)('falls back to the source PNG when rendering fails', () => {
@@ -97,6 +131,17 @@ describe('application icon', () => {
 
     const path = mocks.setWindowIcon.mock.calls[0]![0] as string
     expect(isIcoBuffer(fs.readFileSync(path))).toBe(true)
+  })
+
+  it.runIf(isWindows)('stores the .ico under userData', () => {
+    expect(windowIconPath(classic).startsWith(mocks.userData)).toBe(true)
+  })
+
+  it.runIf(isWindows)('tells the shell once per icon so it re-reads the cache', () => {
+    const window = { isDestroyed: () => false, setIcon: mocks.setWindowIcon }
+    applyAppIcon(classic, window as never)
+    applyAppIcon(classic, window as never)
+    expect(mocks.spawnShellNotify).toHaveBeenCalledTimes(1)
   })
 
   it.runIf(!isWindows)('keeps the plain image on other platforms', () => {

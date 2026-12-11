@@ -149,6 +149,7 @@ const chatSessions = computed(() =>
     .flatMap((group) => group.sessions)
     .sort(
       (a, b) =>
+        Number(b.id === sessions.currentId) - Number(a.id === sessions.currentId) ||
         Number(workspace.isSessionPinned(b.id)) - Number(workspace.isSessionPinned(a.id)) ||
         b.modified.localeCompare(a.modified)
     )

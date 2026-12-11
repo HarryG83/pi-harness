@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   expandSkillReferences,
   parseSkillReferences,
+  promptIdentityText,
   skillReferenceNames
 } from '@shared/skills/skill-invocation'
 
@@ -61,5 +62,34 @@ describe('multi-skill invocation helpers', () => {
     expect(expandSkillReferences('/skill:a do /skill:b and /skill:c now', { render })).toBe(
       '<a/> do\n\n<b/>\n\nand\n\n<c/>\n\nnow'
     )
+  })
+})
+
+describe('prompt identity', () => {
+  const block = (name: string) =>
+    `<skill name="${name}" location="C:\\skills\\${name}\\SKILL.md">\nReferences are relative to C:\\skills\\${name}.\n\nBody of ${name}.\n</skill>`
+
+  it('reads the call and the block Pi expands it to as one prompt', () => {
+    expect(promptIdentityText('/skill:browser-harness open the tab')).toBe(
+      promptIdentityText(`${block('browser-harness')}\n\nopen the tab`)
+    )
+  })
+
+  it('matches a call with no wording', () => {
+    expect(promptIdentityText('/skill:review')).toBe(promptIdentityText(block('review')))
+  })
+
+  it('matches several skills typed in one prompt', () => {
+    expect(promptIdentityText('/skill:a one /skill:b two')).toBe(
+      promptIdentityText(`${block('a')} one\n\n${block('b')}\n\ntwo`)
+    )
+  })
+
+  it('leaves an ordinary prompt exactly as typed', () => {
+    expect(promptIdentityText('  keep\n\nmy   spacing ')).toBe('  keep\n\nmy   spacing ')
+  })
+
+  it('keeps prompts that differ in wording apart', () => {
+    expect(promptIdentityText('/skill:a one')).not.toBe(promptIdentityText('/skill:a two'))
   })
 })

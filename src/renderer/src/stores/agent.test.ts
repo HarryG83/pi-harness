@@ -464,6 +464,56 @@ describe('agent store new-session handshake', () => {
     ])
   })
 
+  it('shows a skill prompt once when Pi answers with the expanded block', async () => {
+    let onEvent: ((payload: unknown) => void) | undefined
+    const saved: AgentMessage = {
+      role: 'user',
+      content:
+        '<skill name="browser-harness" location="C:\\skills\\browser-harness\\SKILL.md">\n' +
+        'References are relative to C:\\skills\\browser-harness.\n\n# browser-harness\n</skill>' +
+        '\n\nopen the tab',
+      timestamp: 2
+    }
+    window.piSwitch = {
+      on: (name: string, listener: (payload: unknown) => void) => {
+        if (name === 'agent-event') onEvent = listener
+        return () => {}
+      },
+      sessions: {
+        get: async () => ({ context: { messages: [saved], entryIds: [], entryParents: {} } }),
+        list: async () => [
+          {
+            id: 'session-new',
+            cwd: '/code/project',
+            created: 'now',
+            modified: 'now',
+            messageCount: 2,
+            path: '/code/project/session.jsonl'
+          }
+        ]
+      },
+      agent: {
+        start: async () => ({ sessionId: 'session-new', cwd: '/code/project' }),
+        prompt: async () => null,
+        state: async () => ({ isStreaming: true, isPromptRunning: true }),
+        running: async () => ['session-new'],
+        command: async () => []
+      }
+    } as unknown as PiSwitchAPI
+    const agent = useAgentStore()
+    agent.setupListeners()
+    await agent.send(null, '/code/project', '/skill:browser-harness open the tab', 'default')
+
+    // Pi acknowledges the prompt as the skill block it expanded it to, which is
+    // the same prompt in another notation instead of a second message.
+    onEvent?.({ sessionId: 'session-new', event: { type: 'message_end', message: saved } })
+    expect(agent.messages.filter((message) => message.role === 'user')).toEqual([saved])
+
+    onEvent?.({ sessionId: 'session-new', event: { type: 'agent_end' } })
+    await vi.waitFor(() => expect(agent.loadingSession).toBe(false))
+    expect(agent.messages.filter((message) => message.role === 'user')).toEqual([saved])
+  })
+
   it('keeps the task running between messages and ignores an older idle snapshot', async () => {
     let onEvent: ((payload: unknown) => void) | undefined
     let finishRunning!: (ids: string[]) => void

@@ -155,3 +155,29 @@ export function splitSkillMessage(text: string): SkillMessagePart[] {
   if (cursor < text.length) parts.push({ kind: 'text', text: text.slice(cursor) })
   return parts
 }
+
+/**
+ * Fold a prompt down to one line in the notation the user typed it in.
+ *
+ * Pi rewrites a `/skill:name` prompt into the skill's expanded block before it
+ * is read back, so the same prompt has two spellings: the one the composer
+ * sent and the one the transcript (or a session snapshot) holds. Folding both
+ * sides lets the two be recognised as one prompt instead of being shown twice.
+ */
+export function promptIdentityText(text: string): string {
+  const pattern = new RegExp(EXPANDED_BLOCK_SOURCE, 'g')
+  let folded = ''
+  let cursor = 0
+  let sawBlock = false
+  for (const match of text.matchAll(pattern)) {
+    const at = match.index ?? 0
+    sawBlock = true
+    folded += `${text.slice(cursor, at)}/skill:${match.groups?.block ?? ''}`
+    cursor = at + match[0].length
+  }
+  folded += text.slice(cursor)
+  // Ordinary prompts keep their exact text; only a skill prompt, whose block and
+  // wording are separated by blank lines, compares on collapsed whitespace.
+  if (!sawBlock && !folded.includes('/skill:')) return folded
+  return folded.replace(/\s+/g, ' ').trim()
+}

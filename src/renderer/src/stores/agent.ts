@@ -48,7 +48,7 @@ import {
 } from './composer-cache'
 import { rasterizeSvgImageResult } from '@renderer/utils/svg-rasterize'
 import { userInputText as userText } from '@shared/workspace/session-input'
-import { parseSkillInvocation } from '@shared/skills/skill-invocation'
+import { parseSkillInvocation, promptIdentityText } from '@shared/skills/skill-invocation'
 import { agentModeDirective } from '@shared/workspace/agent-mode'
 
 export const useAgentStore = defineStore('agent', () => {
@@ -1264,7 +1264,10 @@ function sameUserPrompt(left: AgentMessage, right: AgentMessage): boolean {
   return (
     left.role === 'user' &&
     right.role === 'user' &&
-    userText(left) === userText(right) &&
+    // Pi saves a `/skill:name` prompt as the skill's expanded block, so a prompt
+    // this process submitted and the same prompt read back from the session
+    // only match once both are folded to the notation it was typed in.
+    promptIdentityText(userText(left)) === promptIdentityText(userText(right)) &&
     userImageCount(left) === userImageCount(right)
   )
 }

@@ -423,3 +423,124 @@ for (const [withImage, precreated] of [
     }
   })
 }
+
+test('shows a first skill prompt once while the reply streams and after a reload', async ({
+  page,
+  piAgentDir
+}) => {
+  const requests: Array<{ messages: Array<{ role: string; content: unknown }> }> = []
+  let finishResponse: (() => void) | undefined
+  const provider = http.createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    requests.push(JSON.parse(body))
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    response.write(
+      `data: ${JSON.stringify({
+        id: `skill-message-${requests.length}`,
+        object: 'chat.completion.chunk',
+        created: 1,
+        model: 'fixture',
+        choices: [
+          { index: 0, delta: { role: 'assistant', content: 'Local reply' }, finish_reason: null }
+        ]
+      })}\n\n`
+    )
+    finishResponse = () => {
+      response.write(
+        `data: ${JSON.stringify({
+          id: `skill-message-${requests.length}`,
+          object: 'chat.completion.chunk',
+          created: 1,
+          model: 'fixture',
+          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }]
+        })}\n\n`
+      )
+      response.end('data: [DONE]\n\n')
+    }
+  })
+  await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve))
+  const address = provider.address()
+  if (!address || typeof address === 'string') throw new Error('Missing fixture provider')
+  fs.writeFileSync(
+    path.join(piAgentDir, 'models.json'),
+    JSON.stringify({
+      providers: {
+        fixture: {
+          api: 'openai-completions',
+          apiKey: 'local-fixture-placeholder',
+          baseUrl: `http://127.0.0.1:${address.port}/v1`,
+          models: [
+            {
+              id: 'fixture',
+              name: 'Skill message fixture',
+              reasoning: false,
+              input: ['text'],
+              contextWindow: 128000,
+              maxTokens: 4096
+            }
+          ]
+        }
+      }
+    })
+  )
+  try {
+    await page.evaluate(async () => {
+      await window.piSwitch.models.list()
+      await window.piSwitch.models.setActive({ providerKey: 'fixture', modelId: 'fixture' })
+    })
+    await page.locator('a[href="#/workspace"]').click()
+    // A skill call is resolved against the selected conversation, so this is the
+    // first prompt of a newly opened chat rather than of an unopened view.
+    const add = page.getByTestId('workspace-new-session')
+    await expect(add).toBeEnabled()
+    await add.click()
+    await expect(page.locator('[data-testid^="session-row-"]')).toHaveCount(1)
+    const composer = page.getByTestId('chat-composer')
+    const editor = composer.getByTestId('composer-editor')
+    const users = page.locator('.chat-scroller [data-message-role="user"]')
+    await editor.click()
+    await editor.fill('/skill:demo-skill Check the first message')
+    await expect(editor).toHaveText('/skill:demo-skill Check the first message')
+    // Submitting before the composer leaves its startup lock would drop the
+    // prompt and leave the transcript empty.
+    await expect(composer.getByRole('button', { name: /发送|Send/, exact: true })).toBeEnabled()
+    await editor.press('Enter')
+
+    // Pi acknowledges the prompt as the skill block it expanded it to, so the
+    // turn is written before the reply ends: the submission itself must stay
+    // one message instead of the typed call plus the saved block.
+    await expect(page.locator('.chat-scroller')).toContainText('Local reply')
+    await expect(users).toHaveCount(1)
+    await expect(users.first().getByTestId('skill-invocation')).toHaveText('@demo-skill')
+    await expect(users.first()).toContainText('Check the first message')
+    await expect(users.first()).not.toContainText('References are relative')
+
+    finishResponse!()
+    await expect(composer.getByRole('button', { name: /终止|Abort/, exact: true })).toHaveCount(0)
+    await expect(users).toHaveCount(1)
+    expect(requests[0].messages.filter((message) => message.role === 'user')).toHaveLength(1)
+
+    const session = await page.evaluate(() =>
+      window.piSwitch.sessions.list(true).then(([item]) => item)
+    )
+    const detail = await page.evaluate((id) => window.piSwitch.sessions.get(id), session.id)
+    const savedUsers = detail.context.messages.filter((message) => message.role === 'user')
+    expect(savedUsers).toHaveLength(1)
+    const saved = savedUsers[0]!
+    const savedText =
+      typeof saved.content === 'string'
+        ? saved.content
+        : saved.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n')
+    expect(savedText).toContain('<skill name="demo-skill"')
+
+    await page.reload()
+    await expect(page.getByTestId('startup-animation')).toBeHidden()
+    await expect(users).toHaveCount(1)
+    await expect(users.first().getByTestId('skill-invocation')).toHaveText('@demo-skill')
+    await expect(users.first()).toContainText('Check the first message')
+  } finally {
+    provider.closeAllConnections()
+    await new Promise<void>((resolve) => provider.close(() => resolve()))
+  }
+})
