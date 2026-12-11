@@ -130,7 +130,7 @@ describe('MessageView', () => {
     expect(wrapper.get('.message-role-badge').text()).toBe('阿明')
   })
 
-  it('renders expanded Pi skill content as a compact mention', () => {
+  it('renders an expanded Pi skill mention inline where the user typed it', () => {
     const message: AgentMessage = {
       role: 'user',
       content:
@@ -147,8 +147,95 @@ describe('MessageView', () => {
     })
 
     expect(wrapper.get('[data-testid="skill-invocation"]').text()).toBe('@demo-skill')
-    expect(wrapper.get('.user-message-body p').text()).toBe('Review this change')
+    // The mention stays inside the message body and on the line it was typed on.
+    expect(wrapper.get('.user-message-body p').text()).toBe('@demo-skill Review this change')
     expect(wrapper.text()).not.toContain('Long instructions')
+  })
+
+  it('keeps each skill mention inline for a message that called several', () => {
+    const message: AgentMessage = {
+      role: 'user',
+      content:
+        '<skill name="first" location="/skills/first/SKILL.md">\n' +
+        'References are relative to /skills/first.\n\n# One\n</skill>\n\n' +
+        '<skill name="second" location="/skills/second/SKILL.md">\n' +
+        'References are relative to /skills/second.\n\n# Two\n</skill>\n\nfinish both'
+    }
+    const wrapper = mount(MessageView, {
+      props: { message },
+      global: {
+        plugins: [i18n],
+        mocks: { $t: (key: string) => key },
+        stubs: { BranchNavigator: true, Dialog: true, ToolCallView: true }
+      }
+    })
+
+    expect(wrapper.findAll('[data-testid="skill-invocation"]').map((el) => el.text())).toEqual([
+      '@first',
+      '@second'
+    ])
+    // Order follows the message text, and the sentence stays on one line.
+    expect(wrapper.get('.user-message-body p').text()).toBe('@first @second finish both')
+  })
+
+  it('renders a referenced chat inline where the user typed it', () => {
+    const message: AgentMessage = {
+      role: 'user',
+      content: [
+        'Referenced chat: Parser design',
+        'Session log: /sessions/parser.jsonl',
+        '',
+        'keep the tokens',
+        'Referenced chat: Review notes',
+        'Session log: /sessions/review.jsonl',
+        '',
+        'check them'
+      ].join('\n')
+    }
+    const wrapper = mount(MessageView, {
+      props: { message },
+      global: {
+        plugins: [i18n],
+        mocks: { $t: (key: string) => key },
+        stubs: { BranchNavigator: true, Dialog: true, ToolCallView: true }
+      }
+    })
+
+    expect(wrapper.findAll('[data-testid="chat-reference"]').map((el) => el.text())).toEqual([
+      '#Parser design',
+      '#Review notes'
+    ])
+    // The log path stays model-facing: the message shows the mentions, in order,
+    // inline with the wording instead of on their own lines.
+    expect(wrapper.get('.user-message-body p').text()).toBe(
+      '#Parser design keep the tokens #Review notes check them'
+    )
+    expect(wrapper.text()).not.toContain('/sessions/parser.jsonl')
+  })
+
+  it('keeps the sentence around a mention on one line and the typed lines apart', () => {
+    const message: AgentMessage = {
+      role: 'user',
+      content:
+        '第一段按用户原样换行\n第二行\n\n' +
+        'Referenced chat: 修复对话框多技能调用\n' +
+        'Session log: C:\\sessions\\a.jsonl\n\n' +
+        '也应该这么处理'
+    }
+    const wrapper = mount(MessageView, {
+      props: { message },
+      global: {
+        plugins: [i18n],
+        mocks: { $t: (key: string) => key },
+        stubs: { BranchNavigator: true, Dialog: true, ToolCallView: true }
+      }
+    })
+
+    // The blank line the mention adds is not the user's: it becomes the space
+    // that separated the mention from the wording while typing.
+    expect(wrapper.get('.user-message-body p').text()).toBe(
+      '第一段按用户原样换行\n第二行 #修复对话框多技能调用 也应该这么处理'
+    )
   })
 
   it('renders assistant text as safe Markdown', async () => {

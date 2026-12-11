@@ -60,9 +60,13 @@ function findActiveMention(
   trigger: '@' | '#'
 ): ActiveReferenceMention | null {
   if (cursor === null || cursor < 0 || cursor > text.length) return null
-  const match = new RegExp(`(^|\\s)${trigger}([^\\s${trigger}]*)$`).exec(text.slice(0, cursor))
+  // `@` only mentions at a word boundary, so email addresses stay text. A `#`
+  // opens the chat picker wherever it is typed, including mid-sentence.
+  const atBoundary = trigger === '@'
+  const pattern = `${atBoundary ? '(^|\\s)' : ''}${trigger}([^\\s${trigger}]*)$`
+  const match = new RegExp(pattern).exec(text.slice(0, cursor))
   if (!match) return null
-  const query = match[2]
+  const query = match[atBoundary ? 2 : 1]
   const stop = new RegExp(`[\\s${trigger}]`)
   let end = cursor
   while (end < text.length && !stop.test(text[end])) end += 1
@@ -110,6 +114,27 @@ export function replaceReferenceMention(
   const suffix = text.slice(mention.end)
   const needsSpace = suffix.length > 0 && !/^\s/.test(suffix)
   const replacement = `@${reference}${needsSpace ? ' ' : suffix ? '' : ' '}`
+  return {
+    text: `${text.slice(0, mention.start)}${replacement}${suffix}`,
+    cursor: mention.start + replacement.length
+  }
+}
+
+/**
+ * Puts the chosen chat back into the draft as the `#Title` the user sees.
+ *
+ * The mention stays inline: the wording that follows it belongs to this chat
+ * until the next mention starts. The trailing blank keeps typing out of the
+ * mention, so the picker does not reopen while the user continues the sentence.
+ */
+export function replaceChatReferenceMention(
+  text: string,
+  mention: ActiveReferenceMention,
+  token: string
+): { text: string; cursor: number } {
+  const suffix = text.slice(mention.end)
+  const separator = /^\s/.test(suffix) ? '' : ' '
+  const replacement = `${token}${separator}`
   return {
     text: `${text.slice(0, mention.start)}${replacement}${suffix}`,
     cursor: mention.start + replacement.length

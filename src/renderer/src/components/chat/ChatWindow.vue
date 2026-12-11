@@ -31,8 +31,8 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useHarnessStore } from '@renderer/stores/harness'
 import { useComposerQueueStore } from '@renderer/stores/composer-queue'
 import { buildMessageFileChanges } from './message-file-changes'
-import { parseSkillInvocation } from './skill-invocation'
-import { chatReferenceLabel, chatReferencePrompt } from '@shared/workspace/chat-reference'
+import { parseSkillInvocation, skillReferenceNames } from './skill-invocation'
+import { activeChatReferences, expandChatReferences } from '@shared/workspace/chat-reference'
 import {
   agentModeDirective,
   normalizeAgentMode,
@@ -411,7 +411,10 @@ function composeDraftRequest(
 ) {
   const text = promptOverride ?? workspace.draft.trim()
   const selectedSkillName = imageModel ? null : workspace.draftSkill
-  const chatReference = imageModel || literal ? null : workspace.draftChatRef
+  // A `#Title` stays inline, so the wording after it belongs to that chat until
+  // the next mention starts.
+  const chatReferences =
+    imageModel || literal ? [] : activeChatReferences(text, workspace.draftChatRefs)
   const skillInvocation =
     imageModel || literal
       ? null
@@ -426,36 +429,45 @@ function composeDraftRequest(
         : text.startsWith('/skill:')
           ? parseSkillInvocation(text)
           : null
+  // Pi expands only the leading `/skill:`; the harness inlines the rest, so a
+  // multi-skill draft must keep its own wording instead of being rebuilt as one.
+  const multiSkill = !selectedSkillName && !imageModel && !literal && skillReferenceNames(text).length > 1
+  const effectiveSkill = multiSkill ? null : skillInvocation
   const directive = agentModeDirective(normalizeAgentMode(mode))
-  const reference = chatReference ? chatReferencePrompt(chatReference) : null
-  const prompt = [directive, skillInvocation?.prompt ?? text, reference]
+  const prompt = [directive, expandChatReferences(effectiveSkill?.prompt ?? text, chatReferences)]
     .filter(Boolean)
     .join('\n\n')
-  const runtimeText = skillInvocation
-    ? [`/skill:${skillInvocation.name}`, prompt].filter(Boolean).join(' ')
+  const runtimeText = effectiveSkill
+    ? [`/skill:${effectiveSkill.name}`, prompt].filter(Boolean).join(' ')
     : literal && prompt.startsWith('/')
       ? ` ${prompt}`
       : prompt
-  const displayText = [
-    chatReference ? chatReferenceLabel(chatReference) : null,
-    skillInvocation
-      ? [`@${skillInvocation.name}`, skillInvocation.prompt].filter(Boolean).join(' ')
-      : text
-  ]
-    .filter(Boolean)
-    .join(' ')
+  const displayText = effectiveSkill
+    ? [`@${effectiveSkill.name}`, effectiveSkill.prompt].filter(Boolean).join(' ')
+    : text
   const images: AgentImageAttachment[] = workspace.draftImages.map(({ data, mimeType }) => ({
     type: 'image',
     data,
     mimeType
   }))
-  return { text, skillInvocation, runtimeText, displayText, images }
+  return {
+    text,
+    skillInvocation: effectiveSkill,
+    runtimeText,
+    displayText,
+    chatRefs: chatReferences,
+    images
+  }
 }
 
 function onQueue(mode?: AgentMode) {
   const sessionId = sessions.currentId
   if (!sessionId || pendingDrafts.value.has(sessionId)) return
-  const { text, runtimeText, displayText, images } = composeDraftRequest(null, mode, false)
+  const { text, runtimeText, displayText, chatRefs, images } = composeDraftRequest(
+    null,
+    mode,
+    false
+  )
   if (!displayText && !images.length) return
   const selectedMode = normalizeAgentMode(mode)
   composerQueue.enqueue(
@@ -463,7 +475,7 @@ function onQueue(mode?: AgentMode) {
     {
       text,
       skill: workspace.draftSkill,
-      chatRef: workspace.draftChatRef,
+      chatRefs,
       images: [...workspace.draftImages],
       mode: selectedMode
     },
@@ -483,7 +495,7 @@ async function sendDraft(
   literal: boolean,
   promptOverride?: string
 ) {
-  const { text, skillInvocation, runtimeText, displayText, images } = composeDraftRequest(
+  const { text, skillInvocation, runtimeText, displayText, chatRefs, images } = composeDraftRequest(
     imageModel,
     mode,
     literal,
@@ -495,7 +507,7 @@ async function sendDraft(
   revealPromptSessionId.value = null
   stickToLatest()
   const celebration =
-    !imageModel && !skillInvocation && !images.length && !workspace.draftChatRef && !literal
+    !imageModel && !skillInvocation && !images.length && !chatRefs.length && !literal
       ? celebrationChatIntent(text)
       : null
   if (celebration) {
@@ -522,7 +534,7 @@ async function sendDraft(
   const draftSnapshot = {
     text: workspace.draft,
     skill: workspace.draftSkill,
-    chatRef: workspace.draftChatRef,
+    chatRefs: workspace.draftChatRefs,
     images: [...workspace.draftImages]
   }
   // Empty the composer as soon as the message is handed off, so the transcript

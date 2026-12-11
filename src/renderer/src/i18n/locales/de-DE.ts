@@ -1636,6 +1636,7 @@ export const deDE: MessageTree = {
     referenceMatches: 'Weitere Treffer',
     referenceChats: 'Chats',
     referenceNoMatches: 'Keine passenden Dateien oder Ordner',
+    referenceOpenFolder: 'Ordner öffnen',
     referenceNoChats: 'Keine passenden Chats',
     mcpToolInstruction: 'Verwende für diese Anfrage das MCP-Werkzeug {tool}:',
     slashCommands: 'Schrägstrichbefehle',

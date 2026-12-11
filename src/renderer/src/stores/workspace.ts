@@ -129,7 +129,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   const drafts = ref<Record<string, string>>({})
   const draftSkillMap = ref<Record<string, string>>({})
-  const draftChatRefMap = ref<Record<string, ChatReference>>({})
+  const draftChatRefsMap = ref<Record<string, ChatReference[]>>({})
   const draftImageMap = ref<Record<string, ChatDraftImage[]>>({})
   const fileEditBuffers = ref<Record<string, FileEditBuffer>>({})
   const diffPreviews = shallowRef<Record<string, string>>({})
@@ -456,13 +456,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       draftSkillMap.value = next
     }
   })
-  const draftChatRef = computed<ChatReference | null>({
-    get: () => draftChatRefMap.value[draftKey.value] ?? null,
-    set: (value: ChatReference | null) => {
-      const next = { ...draftChatRefMap.value }
-      if (value) next[draftKey.value] = value
+  // Every chat the draft names. The mention stays in the draft text; this list
+  // carries the session log path a `#Title` needs to reach the agent.
+  const draftChatRefs = computed<ChatReference[]>({
+    get: () => draftChatRefsMap.value[draftKey.value] ?? [],
+    set: (value: ChatReference[]) => {
+      const next = { ...draftChatRefsMap.value }
+      if (value.length) next[draftKey.value] = [...value]
       else delete next[draftKey.value]
-      draftChatRefMap.value = next
+      draftChatRefsMap.value = next
     }
   })
   const draftImages = computed(() => draftImageMap.value[draftKey.value] ?? [])
@@ -1195,14 +1197,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     draft: {
       text: string
       skill: string | null
-      chatRef: ChatReference | null
+      chatRefs: ChatReference[]
       images: ChatDraftImage[]
     }
   ) {
     if (draft.text) drafts.value = { ...drafts.value, [sessionId]: draft.text }
     if (draft.skill) draftSkillMap.value = { ...draftSkillMap.value, [sessionId]: draft.skill }
-    if (draft.chatRef)
-      draftChatRefMap.value = { ...draftChatRefMap.value, [sessionId]: draft.chatRef }
+    if (draft.chatRefs.length)
+      draftChatRefsMap.value = { ...draftChatRefsMap.value, [sessionId]: [...draft.chatRefs] }
     if (draft.images.length)
       draftImageMap.value = { ...draftImageMap.value, [sessionId]: [...draft.images] }
   }
@@ -1214,9 +1216,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const nextSkills = { ...draftSkillMap.value }
     delete nextSkills[sessionId]
     draftSkillMap.value = nextSkills
-    const nextChatRefs = { ...draftChatRefMap.value }
+    const nextChatRefs = { ...draftChatRefsMap.value }
     delete nextChatRefs[sessionId]
-    draftChatRefMap.value = nextChatRefs
+    draftChatRefsMap.value = nextChatRefs
     const nextImages = { ...draftImageMap.value }
     delete nextImages[sessionId]
     draftImageMap.value = nextImages
@@ -2001,7 +2003,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     drafts,
     draft,
     draftSkill,
-    draftChatRef,
+    draftChatRefs,
     draftImages,
     draftKey,
     isRootMissing,

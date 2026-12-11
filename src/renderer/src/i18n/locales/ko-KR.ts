@@ -1626,6 +1626,7 @@ export const koKR: MessageTree = {
     referenceMatches: '기타 일치 항목',
     referenceChats: '채팅',
     referenceNoMatches: '일치하는 파일이나 폴더가 없습니다',
+    referenceOpenFolder: '폴더 열기',
     referenceNoChats: '일치하는 채팅이 없습니다',
     mcpToolInstruction: '이 요청에는 MCP 도구 {tool} 을(를) 사용하세요:',
     slashCommands: '슬래시 명령',

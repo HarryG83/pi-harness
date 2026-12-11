@@ -1600,6 +1600,7 @@ export const zhTW: MessageTree = {
     referenceMatches: '其他相符',
     referenceChats: '工作階段',
     referenceNoMatches: '沒有相符的檔案或資料夾',
+    referenceOpenFolder: '開啟資料夾',
     referenceNoChats: '沒有相符的工作階段',
     mcpToolInstruction: '請使用 MCP 工具 {tool} 處理這個請求：',
     slashCommands: '斜線指令',

@@ -1633,6 +1633,7 @@ export const ruRU: MessageTree = {
     referenceMatches: 'Другие совпадения',
     referenceChats: 'Чаты',
     referenceNoMatches: 'Подходящие файлы или папки не найдены',
+    referenceOpenFolder: 'Открыть папку',
     referenceNoChats: 'Подходящие чаты не найдены',
     mcpToolInstruction: 'Используйте MCP-инструмент {tool} для этого запроса:',
     slashCommands: 'Слеш-команды',

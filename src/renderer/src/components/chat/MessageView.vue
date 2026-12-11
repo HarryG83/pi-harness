@@ -15,7 +15,11 @@ import type { MessageFileChanges } from './message-file-changes'
 import type { ToolResults } from './message-activity'
 import { normalizeAssistantName, normalizeUserName } from '@shared/constants/chat-participants'
 import { hasRenderableMessageContent } from './message-visibility'
-import { parseSkillInvocation } from './skill-invocation'
+import { splitSkillMessage, type SkillMessagePart } from './skill-invocation'
+import {
+  splitChatReferenceMessage,
+  type ChatReferenceMessagePart
+} from '@shared/workspace/chat-reference'
 import { stripImageMetadataSuffix } from '@shared/workspace/image-attachments'
 import { callApi, getApi } from '@renderer/composables/useApi'
 import { askConfirm } from '@renderer/composables/useConfirmDialog'
@@ -160,8 +164,43 @@ const userText = computed(() => {
   // model-facing context and should never be shown to the user.
   return stripImageMetadataSuffix(raw, hasImages).trim()
 })
-const userSkillInvocation = computed(() => parseSkillInvocation(userText.value))
-const displayedUserText = computed(() => userSkillInvocation.value?.prompt ?? userText.value)
+type UserMessagePart = SkillMessagePart | ChatReferenceMessagePart
+
+// A referenced chat and a `/skill` call both stay where the user typed them, so
+// the transcript never lifts a badge above the message or shows the raw log path.
+function splitUserMessage(text: string): UserMessagePart[] {
+  return splitChatReferenceMessage(text).flatMap<UserMessagePart>((part) =>
+    part.kind === 'text' ? splitSkillMessage(part.text) : [part]
+  )
+}
+
+/**
+ * Keep the message on the lines the user typed.
+ *
+ * A mention is saved as its own block, so the prompt separates it from the
+ * wording with blank lines. Replaying the block as a badge must not break the
+ * sentence around it: the whitespace at a badge boundary shrinks back to the
+ * single space that stood there while typing.
+ */
+function inlineMessageParts(parts: UserMessagePart[]): UserMessagePart[] {
+  const tidied = parts.map((part, index): UserMessagePart => {
+    if (part.kind !== 'text') return part
+    let text = part.text
+    if (index > 0 && parts[index - 1]!.kind !== 'text') text = text.replace(/^\s+/, ' ')
+    if (index < parts.length - 1 && parts[index + 1]!.kind !== 'text')
+      text = text.replace(/\s+$/, ' ')
+    return text === part.text ? part : { kind: 'text', text }
+  })
+  const kept = tidied.filter((part) => part.kind !== 'text' || part.text.length > 0)
+  // A badge at either end leaves no wording, and an empty edge is not a line.
+  const blank = (part: UserMessagePart | undefined): boolean =>
+    part?.kind === 'text' && !part.text.trim()
+  while (blank(kept[0])) kept.shift()
+  while (blank(kept[kept.length - 1])) kept.pop()
+  return kept
+}
+
+const userMessageParts = computed(() => inlineMessageParts(splitUserMessage(userText.value)))
 
 const userImages = computed(() => {
   const msg = props.message
@@ -217,7 +256,17 @@ const standaloneTool = computed(() => {
 
 const messageCopyText = computed(() => {
   const msg = props.message
-  if (msg.role === 'user') return displayedUserText.value
+  if (msg.role === 'user')
+    return userMessageParts.value
+      .map((part) =>
+        part.kind === 'skill'
+          ? `@${part.name}`
+          : part.kind === 'reference'
+            ? `#${part.title}`
+            : part.text
+      )
+      .join('')
+      .trim()
   if (msg.role !== 'assistant') return ''
   return typeof msg.content === 'string'
     ? msg.content
@@ -259,18 +308,26 @@ const messageCopyText = computed(() => {
         data-snow-surface
         class="user-message-body px-3.5 py-2.5 text-[13px] text-[var(--text-primary)]"
       >
-        <div
-          v-if="userSkillInvocation"
-          data-testid="skill-invocation"
-          class="mb-1.5 inline-flex items-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-tint)] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[11px] font-medium text-[var(--accent)]"
-        >
-          @{{ userSkillInvocation.name }}
-        </div>
-        <p v-if="displayedUserText" class="whitespace-pre-wrap">{{ displayedUserText }}</p>
+        <p v-if="userMessageParts.length" class="whitespace-pre-wrap"><template
+            v-for="(part, index) in userMessageParts"
+            :key="index"
+          ><span
+              v-if="part.kind === 'skill'"
+              data-testid="skill-invocation"
+              class="mx-0.5 inline-flex items-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-tint)] px-1.5 py-0.5 align-baseline font-[family-name:var(--font-mono)] text-[11px] font-medium text-[var(--accent)]"
+              >@{{ part.name }}</span
+            ><span
+              v-else-if="part.kind === 'reference'"
+              data-testid="chat-reference"
+              :title="part.path"
+              class="mx-0.5 inline-flex items-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-tint)] px-1.5 py-0.5 align-baseline font-[family-name:var(--font-mono)] text-[11px] font-medium text-[var(--accent)]"
+              >#{{ part.title }}</span
+            ><template v-else>{{ part.text }}</template></template
+        ></p>
         <div
           v-if="userImages.length"
           class="flex flex-wrap gap-2"
-          :class="displayedUserText || userSkillInvocation ? 'mt-2' : ''"
+          :class="userMessageParts.length ? 'mt-2' : ''"
         >
           <button
             v-for="(src, index) in userImages"

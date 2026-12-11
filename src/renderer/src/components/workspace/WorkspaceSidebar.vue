@@ -384,7 +384,7 @@ function draftSessionUntouched(): boolean {
     !workspace.draft.trim() &&
     !workspace.draftImages.length &&
     !workspace.draftSkill &&
-    !workspace.draftChatRef
+    !workspace.draftChatRefs.length
   )
 }
 

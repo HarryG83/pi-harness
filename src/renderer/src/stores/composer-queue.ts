@@ -12,7 +12,7 @@ import type { ChatDraftImage } from './workspace'
 export interface QueuedComposerDraft {
   text: string
   skill: string | null
-  chatRef: ChatReference | null
+  chatRefs: ChatReference[]
   images: ChatDraftImage[]
   mode: AgentMode
 }

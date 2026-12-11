@@ -529,7 +529,11 @@ async function switchSession(id: string | null, sequence: number) {
   } else {
     workspace.ensureChatTab('new', t('workspace.newSession'))
   }
-  await Promise.all([workspace.loadFiles(), workspace.loadGit()])
+  await workspace.loadFiles()
+  // Git is workspace-wide, so its scan covers every project and can take far
+  // longer than the switch itself. It is generation-guarded and keyed to the
+  // selection, so start it without holding the queue for the next selection.
+  void workspace.loadGit()
 }
 
 watch(

@@ -35,10 +35,12 @@ test('browses folders and files with @ and references earlier chats with #', asy
   const project = path.join(workspaceRoot, 'reference-project')
   const openSession = '01a026a4-0796-73ff-990a-a2be21983601'
   const olderSession = '01a026a4-0796-73ff-990a-a2be21983602'
+  const notesSession = '01a026a4-0796-73ff-990a-a2be21983603'
   fs.mkdirSync(path.join(project, 'src'), { recursive: true })
   fs.writeFileSync(path.join(project, 'app.ts'), "export const app = 'demo'\n")
   fs.writeFileSync(path.join(project, 'src', 'main.ts'), "export const main = 'demo'\n")
   seedSession(piAgentDir, project, olderSession, 'Parser design', '2026-08-30T05:00:00.000Z')
+  seedSession(piAgentDir, project, notesSession, 'Review notes', '2026-08-31T05:00:00.000Z')
   seedSession(piAgentDir, project, openSession, 'Composer polish', '2026-09-01T05:00:00.000Z')
 
   await page.locator('a[href="#/workspace"]').click()
@@ -67,12 +69,18 @@ test('browses folders and files with @ and references earlier chats with #', asy
   await expect(menu).toContainText('main.ts')
   await expect(menu).not.toContainText('app.ts')
 
+  // Clicking a folder row selects the folder, so the jump needs its own button.
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
+  await page.keyboard.press('Backspace')
+  await expect(menu).toBeVisible()
+  await menu.getByRole('option', { name: /src\// }).click()
+  await expect(menu).toHaveCount(0)
+  await expect(input).toHaveText('Use @src/')
+
   // Typing a path that ends with a slash lists the same next level.
   await page.keyboard.press('Backspace')
   await expect(menu).toBeVisible()
-  await input.pressSequentially('/')
   await expect(menu).toContainText('main.ts')
   await menu.getByRole('option', { name: /main\.ts/ }).click()
   await expect(menu).toHaveCount(0)
@@ -85,12 +93,16 @@ test('browses folders and files with @ and references earlier chats with #', asy
   await expect(chatMenu).not.toContainText('app.ts')
   await chatMenu.getByRole('option', { name: /Parser design/ }).click()
   await expect(chatMenu).toHaveCount(0)
-  const chip = composer.getByTestId('composer-chat-reference')
-  await expect(chip).toContainText('#Parser design')
-  await expect(input).toHaveText('Use @src/main.ts')
+  // The mention stays inline with the prompt instead of moving above it.
+  await expect(input).toHaveText('Use @src/main.ts #Parser design ')
+  await expect(composer.getByTestId('composer-chat-reference')).toHaveCount(0)
 
-  await chip.getByRole('button').click()
-  await expect(chip).toHaveCount(0)
+  // A second `#` typed mid-sentence references another chat.
+  await input.pressSequentially('keep going #Review')
+  await expect(chatMenu).toBeVisible()
+  await chatMenu.getByRole('option', { name: /Review notes/ }).click()
+  await expect(chatMenu).toHaveCount(0)
+  await expect(input).toHaveText('Use @src/main.ts #Parser design keep going #Review notes ')
 })
 
 test('opens the reference menu from the add menu at the caret', async ({ page }) => {

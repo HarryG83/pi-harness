@@ -1635,6 +1635,7 @@ export const enUS = {
     referenceMatches: 'Other matches',
     referenceChats: 'Chats',
     referenceNoMatches: 'No matching files or folders',
+    referenceOpenFolder: 'Open folder',
     referenceNoChats: 'No matching chats',
     mcpToolInstruction: 'Use the MCP tool {tool} for this request:',
     slashCommands: 'Slash commands',

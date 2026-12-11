@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import type { JsonStore } from '../services/storage'
 import type { AppSettings } from '@shared/ipc/api-types'
 import type { WorktreeService } from '../git/worktree-service'
@@ -169,6 +173,92 @@ describe('SessionService background list', () => {
       expect(await service.resolveIdByPath(session('fallback').path)).toBe('fallback')
     } finally {
       sdk.mockRestore()
+    }
+  })
+})
+
+describe('SessionService persisted lookup', () => {
+  async function tempRoot(): Promise<string> {
+    return mkdtemp(path.join(tmpdir(), 'pi-harness-session-lookup-'))
+  }
+
+  function serviceFor(configDir: string, index: SessionIndex) {
+    const settingsStore = {
+      peek: () => ({ manualConfigDir: configDir })
+    } as unknown as JsonStore<AppSettings>
+    return new SessionService(
+      settingsStore,
+      {} as WorktreeService,
+      { invalidate: vi.fn() } as unknown as FileAccessService,
+      index
+    )
+  }
+
+  function writeSession(
+    configDir: string,
+    directory: string,
+    id: string,
+    parentSession?: string
+  ): string {
+    const dir = path.join(configDir, 'sessions', directory)
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(dir, `2026-10-13T01-00-00-000Z_${id}.jsonl`)
+    const header = {
+      type: 'session',
+      version: 3,
+      id,
+      timestamp: '2026-10-13T01:00:00.000Z',
+      cwd: '/tmp/project',
+      ...(parentSession ? { parentSession } : {})
+    }
+    fs.writeFileSync(file, `${JSON.stringify(header)}\n`)
+    return file
+  }
+
+  it('opens a session from its file name without indexing every project', async () => {
+    const root = await tempRoot()
+    try {
+      const file = writeSession(root, '--project--', 'session-one')
+      const index = { list: vi.fn().mockResolvedValue([]), close: vi.fn() }
+      const service = serviceFor(root, index)
+
+      await expect(service.resolvePath('session-one')).resolves.toBe(file)
+      expect(index.list).not.toHaveBeenCalled()
+      await expect(service.resolvePath('session-one')).resolves.toBe(file)
+      expect(index.list).not.toHaveBeenCalled()
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('reads a parent session id from its own header instead of the index', async () => {
+    const root = await tempRoot()
+    try {
+      const parent = writeSession(root, '--project--', 'parent-session')
+      const child = writeSession(root, '--project--', 'child-session', parent)
+      const index = { list: vi.fn().mockResolvedValue([]), close: vi.fn() }
+      const service = serviceFor(root, index)
+
+      await expect(service.resolveIdByPath(parent)).resolves.toBe('parent-session')
+      await expect(service.resolvePath('child-session')).resolves.toBe(child)
+      expect(index.list).not.toHaveBeenCalled()
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('falls back to the index when no file on disk carries the id', async () => {
+    const root = await tempRoot()
+    try {
+      const indexed = session('elsewhere')
+      const index = { list: vi.fn().mockResolvedValue([indexed]), close: vi.fn() }
+      const service = serviceFor(root, index)
+
+      // The index names a path under /tmp, which does not exist here.
+      await expect(service.resolvePath('elsewhere')).resolves.toBeNull()
+      expect(index.list).toHaveBeenCalledTimes(1)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
     }
   })
 })

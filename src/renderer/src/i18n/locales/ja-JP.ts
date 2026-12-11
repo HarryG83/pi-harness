@@ -1625,6 +1625,7 @@ export const jaJP: MessageTree = {
     referenceMatches: 'その他の一致',
     referenceChats: 'チャット',
     referenceNoMatches: '一致するファイルやフォルダーはありません',
+    referenceOpenFolder: 'フォルダーを開く',
     referenceNoChats: '一致するチャットはありません',
     mcpToolInstruction: 'このリクエストには MCP ツール {tool} を使用してください：',
     slashCommands: 'スラッシュコマンド',

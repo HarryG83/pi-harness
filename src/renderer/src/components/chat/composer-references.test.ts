@@ -11,6 +11,7 @@ import {
   referencePathOptions,
   referenceRelativePath,
   removeReferenceMention,
+  replaceChatReferenceMention,
   replaceReferenceMention,
   splitReferenceQuery
 } from './composer-references'
@@ -59,14 +60,24 @@ describe('composer references', () => {
     })
   })
 
-  it('finds the chat mention at the caret only for #', () => {
+  it('finds the chat mention at the caret anywhere in the prompt', () => {
     expect(findActiveChatReferenceMention('continue #pars', 14)).toEqual({
       start: 9,
       end: 14,
       query: 'pars'
     })
     expect(findActiveChatReferenceMention('#', 1)).toEqual({ start: 0, end: 1, query: '' })
-    expect(findActiveChatReferenceMention('issue#42', 8)).toBeNull()
+    // A `#` opens the picker even right after a word, not only at a word start.
+    expect(findActiveChatReferenceMention('issue#42', 8)).toEqual({
+      start: 5,
+      end: 8,
+      query: '42'
+    })
+    expect(findActiveChatReferenceMention('one #First two #Sec', 19)).toEqual({
+      start: 15,
+      end: 19,
+      query: 'Sec'
+    })
     expect(findActiveChatReferenceMention('review @src/ma', 14)).toBeNull()
     expect(findActiveReferenceMention('continue #pars', 14)).toBeNull()
   })
@@ -106,6 +117,20 @@ describe('composer references', () => {
         text: '@lib/',
         cursor: 5
       }
+    )
+  })
+
+  it('keeps a chosen chat inline as a #mention the prompt can be typed around', () => {
+    const mention = findActiveChatReferenceMention('review #pars', 12)!
+    expect(replaceChatReferenceMention('review #pars', mention, '#Parser design')).toEqual({
+      text: 'review #Parser design ',
+      cursor: 22
+    })
+    expect(
+      replaceChatReferenceMention('review #pars now', mention, '#Parser design')
+    ).toEqual({ text: 'review #Parser design now', cursor: 21 })
+    expect(replaceChatReferenceMention('#pars', findActiveChatReferenceMention('#pars', 5)!, '#A')).toEqual(
+      { text: '#A ', cursor: 3 }
     )
   })
 

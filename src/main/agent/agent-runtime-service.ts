@@ -14,12 +14,14 @@ import { loadManagedProviderKeys } from '../pi/managed-provider-keys'
  */
 
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type {
   AgentSessionServices,
   SessionStartEvent,
   ToolDefinition
 } from '@earendil-works/pi-coding-agent'
+import { stripFrontmatter } from '@earendil-works/pi-coding-agent'
 import type { ThinkingLevel } from '@earendil-works/pi-agent-core'
 import { CHATGPT_PROVIDER_PREFIX } from '@shared/providers/account-management'
 import type { ChatGptAccounts } from '../services/chatgpt-accounts'
@@ -59,6 +61,7 @@ import {
 import { AgentEventBatcher, type AgentEventBatch } from './agent-event-batcher'
 import { inspectRuntimeError, runtimeEventError } from '@shared/workspace/runtime-error'
 import { applyWorkspacePrompt } from '@shared/workspace/workspace-context'
+import { expandSkillReferences } from '@shared/skills/skill-invocation'
 import { isKnownHarnessThinkingLevel, resolveThinkingLevel } from '@shared/thinking/levels'
 import { createDesktopExtension, type DesktopSessionContext } from './desktop-extension'
 import { getIsDev } from '../services/app-paths'
@@ -301,6 +304,31 @@ export class AgentSessionWrapper {
     if (this.systemPromptController) this.systemPromptController.forceEmpty = force
   }
 
+  /**
+   * Inline every `/skill:` call after the first one.
+   *
+   * Pi expands only a leading `/skill:` prefix, so a prompt that calls several
+   * skills would send the later ones as plain text. Expanding them here, with the
+   * exact block Pi produces, makes multi-skill prompts behave like single ones.
+   */
+  private expandSkillCalls(text: string): string {
+    if (!text.includes('/skill:')) return text
+    return expandSkillReferences(text, {
+      render: (name) => {
+        const skill = this.inner.resourceLoader
+          .getSkills()
+          .skills.find((entry) => entry.name === name)
+        if (!skill) return null
+        try {
+          const body = stripFrontmatter(readFileSync(skill.filePath, 'utf-8')).trim()
+          return `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body}\n</skill>`
+        } catch {
+          return null
+        }
+      }
+    })
+  }
+
   setPermissionMode(mode: PermissionMode): void {
     if (this.systemPromptController) this.systemPromptController.permissionMode = mode
   }
@@ -403,7 +431,7 @@ export class AgentSessionWrapper {
           const streamingBehavior = command.streamingBehavior as 'steer' | 'followUp' | undefined
           let prompt: Promise<void>
           try {
-            prompt = this.inner.prompt(String(command.message ?? ''), {
+            prompt = this.inner.prompt(this.expandSkillCalls(String(command.message ?? '')), {
               ...(images?.length ? { images } : {}),
               ...(streamingBehavior ? { streamingBehavior } : {}),
               source: 'rpc',

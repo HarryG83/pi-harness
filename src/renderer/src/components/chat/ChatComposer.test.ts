@@ -146,6 +146,30 @@ describe('ChatComposer references', () => {
     expect(referenceMenu()).toBeNull()
   })
 
+  it('selects a folder from its row instead of opening the next level', async () => {
+    const workspace = useProject()
+    const wrapper = mountComposer()
+    await typeReference(wrapper, 'Please @')
+
+    const row = referenceMenu()?.querySelector<HTMLElement>('[role="option"]')
+    expect(row?.textContent).toContain('src/')
+    row!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await flushPromises()
+
+    expect(workspace.draft).toBe('Please @src/ ')
+    expect(referenceMenu()).toBeNull()
+  })
+
+  it('selects a folder with Enter and keeps Tab for the next level', async () => {
+    const workspace = useProject()
+    const wrapper = mountComposer()
+    const input = await typeReference(wrapper, 'Please @')
+
+    await input.trigger('keydown', { key: 'Enter', keyCode: 13 })
+    expect(workspace.draft).toBe('Please @src/ ')
+    expect(referenceMenu()).toBeNull()
+  })
+
   it('lists the next level as soon as the typed path ends with a slash', async () => {
     useProject()
     const wrapper = mountComposer()
@@ -175,9 +199,23 @@ describe('ChatComposer references', () => {
     expect(referenceMenu()?.textContent).toContain('app.ts')
   })
 
-  it('adds the selected chat as a reference chip and removes it again', async () => {
+  it('keeps the selected chat inline and opens the picker for the next mention', async () => {
     const workspace = useProject()
-    useChat(useSessionStore())
+    const sessions = useSessionStore()
+    useChat(sessions)
+    sessions.items = [
+      ...sessions.items,
+      {
+        path: '/sessions/reviews.jsonl',
+        id: 'chat-2',
+        cwd: '/code/test',
+        name: 'Review notes',
+        created: '2026-01-15T00:00:00.000Z',
+        modified: '2026-01-15T00:00:00.000Z',
+        messageCount: 2,
+        firstMessage: 'Review notes'
+      }
+    ]
     const wrapper = mountComposer()
     const input = wrapper.get('[data-testid="composer-editor"]')
     input.element.textContent = 'Please #'
@@ -186,31 +224,45 @@ describe('ChatComposer references', () => {
 
     await input.trigger('keydown', { key: 'Enter', keyCode: 13 })
 
-    expect(workspace.draft).toBe('Please')
-    expect(workspace.draftChatRef).toEqual({
-      id: 'chat-1',
-      title: 'Design the parser',
-      path: '/sessions/older.jsonl'
-    })
-    const chip = wrapper.get('[data-testid="composer-chat-reference"]')
-    expect(chip.text()).toContain('#Design the parser')
+    // The mention stays where it was typed instead of moving above the prompt.
+    expect(workspace.draft).toBe('Please #Design the parser ')
+    expect(workspace.draftChatRefs).toEqual([
+      { id: 'chat-1', title: 'Design the parser', path: '/sessions/older.jsonl' }
+    ])
+    expect(wrapper.find('[data-testid="composer-chat-reference"]').exists()).toBe(false)
     expect(document.body.querySelector('[data-testid="composer-chat-reference-menu"]')).toBeNull()
 
-    await chip.get('button').trigger('click')
-    expect(workspace.draftChatRef).toBeNull()
-    expect(wrapper.find('[data-testid="composer-chat-reference"]').exists()).toBe(false)
+    // A second `#` typed mid-sentence opens the picker again.
+    input.element.textContent = 'Please #Design the parser and #Review'
+    setContentSelection(input.element, 37)
+    await input.trigger('input')
+    const menu = document.body.querySelector('[data-testid="composer-chat-reference-menu"]')
+    expect(menu?.textContent).toContain('Review notes')
+
+    await input.trigger('keydown', { key: 'Enter', keyCode: 13 })
+    expect(workspace.draft).toBe('Please #Design the parser and #Review notes ')
+    expect(workspace.draftChatRefs.map((reference) => reference.id)).toEqual(['chat-1', 'chat-2'])
   })
 
-  it('removes the chat reference with Backspace at the start of the prompt', async () => {
-    const workspace = useWorkspaceStore()
-    workspace.draftChatRef = { id: 'chat-1', title: 'Older chat', path: '/sessions/older.jsonl' }
-
+  it('drops a reference whose mention was deleted from the prompt', async () => {
+    const workspace = useProject()
+    useChat(useSessionStore())
     const wrapper = mountComposer()
     const input = wrapper.get('[data-testid="composer-editor"]')
-    setContentSelection(input.element, 0)
-    await input.trigger('keydown', { key: 'Backspace' })
+    input.element.textContent = '#'
+    setContentSelection(input.element, 1)
+    await input.trigger('input')
 
-    expect(workspace.draftChatRef).toBeNull()
+    await input.trigger('keydown', { key: 'Enter', keyCode: 13 })
+    expect(workspace.draft).toBe('#Design the parser ')
+    expect(workspace.draftChatRefs).toHaveLength(1)
+
+    input.element.textContent = ''
+    setContentSelection(input.element, 0)
+    await input.trigger('input')
+    await input.trigger('keydown', { key: 'Enter', keyCode: 13 })
+
+    expect(wrapper.emitted('send')).toBeUndefined()
   })
 
   it('searches the workspace and inserts the selected file path', async () => {
@@ -296,6 +348,84 @@ describe('ChatComposer references', () => {
 
     expect(workspace.draft).toBe('Summarize this')
     expect(document.body.querySelector('[data-testid="composer-slash-menu"]')).not.toBeNull()
+  })
+
+  it('opens the slash menu when a slash is typed after existing text', async () => {
+    useProject()
+    const workspace = useWorkspaceStore()
+    const wrapper = mountComposer()
+    await wrapper.vm.$nextTick()
+
+    const editor = wrapper.get('[data-testid="composer-editor"]')
+    editor.element.textContent = 'Summarize this /'
+    setContentSelection(editor.element, 16)
+    await editor.trigger('input')
+    await flushPromises()
+
+    expect(document.body.querySelector('[data-testid="composer-slash-menu"]')).not.toBeNull()
+    // The existing draft is not rewritten, so the text before the slash survives.
+    expect(workspace.draft).toBe('Summarize this /')
+  })
+
+  it('opens the slash menu from a slash in the middle of a draft', async () => {
+    useProject()
+    const workspace = useWorkspaceStore()
+    workspace.draft = 'before  after'
+    const wrapper = mountComposer()
+    await wrapper.vm.$nextTick()
+
+    const editor = wrapper.get('[data-testid="composer-editor"]')
+    editor.element.textContent = 'before / after'
+    setContentSelection(editor.element, 8)
+    await editor.trigger('input')
+    await flushPromises()
+
+    expect(document.body.querySelector('[data-testid="composer-slash-menu"]')).not.toBeNull()
+  })
+
+  it('keeps slashes inside paths and URLs from opening the menu', async () => {
+    useProject()
+    const wrapper = mountComposer()
+    await wrapper.vm.$nextTick()
+
+    const editor = wrapper.get('[data-testid="composer-editor"]')
+    for (const [text, cursor] of [
+      ['see /docs/skill:x', 16],
+      ['https://example.com/skill:y', 26]
+    ] as const) {
+      editor.element.textContent = text
+      setContentSelection(editor.element, cursor)
+      await editor.trigger('input')
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="composer-slash-menu"]')).toBeNull()
+    }
+  })
+
+  it('inserts a chosen command at the slash and keeps the surrounding text', async () => {
+    useProject()
+    const workspace = useWorkspaceStore()
+    const sessions = useSessionStore()
+    sessions.addTransientSession('session-1', '/code/test', 'hello')
+    sessions.selectSession('session-1')
+    const wrapper = mountComposer()
+    await wrapper.vm.$nextTick()
+
+    const editor = wrapper.get('[data-testid="composer-editor"]')
+    editor.element.textContent = 'review this /comp'
+    setContentSelection(editor.element, 17)
+    await editor.trigger('input')
+    await flushPromises()
+
+    const menu = document.body.querySelector('[data-testid="composer-slash-menu"]')
+    expect(menu).not.toBeNull()
+    const option = [...(menu?.querySelectorAll('[role="option"]') ?? [])].find((entry) =>
+      entry.textContent?.includes('compact')
+    )
+    expect(option).toBeDefined()
+    option!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+
+    expect(workspace.draft).toBe('review this /compact ')
   })
 })
 
@@ -801,7 +931,7 @@ describe('ChatComposer task queue', () => {
 
   function queueEntry(text: string): [QueuedComposerDraft, QueuedComposerRequest] {
     return [
-      { text, skill: 'demo-skill', chatRef: null, images: [], mode: 'plan' },
+      { text, skill: 'demo-skill', chatRefs: [], images: [], mode: 'plan' },
       { runtimeText: text, displayText: text, images: [], preset: 'full' }
     ]
   }

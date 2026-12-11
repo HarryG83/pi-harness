@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentSessionLike, PiSessionManagerLike } from './pi-sdk'
 
@@ -858,7 +861,7 @@ function createSessionManager(): PiSessionManagerLike {
   } as unknown as PiSessionManagerLike
 }
 
-function createAgentSession(manager: PiSessionManagerLike): AgentSessionLike {
+function createAgentSession(manager: PiSessionManagerLike, skills: unknown[] = []): AgentSessionLike {
   const state: { thinkingLevel: import('@earendil-works/pi-agent-core').ThinkingLevel } = {
     thinkingLevel: 'off'
   }
@@ -893,6 +896,7 @@ function createAgentSession(manager: PiSessionManagerLike): AgentSessionLike {
       applyOverrides: () => undefined
     },
     isIdle: true,
+    resourceLoader: { getSkills: () => ({ skills, diagnostics: [] }) },
     getAllTools: () => [],
     getActiveToolNames: () => [],
     getContextUsage: () => null,
@@ -924,3 +928,78 @@ function fakeSdk<T extends object>(module: T) {
     ...module
   }
 }
+
+describe('AgentSessionWrapper multi-skill prompts', () => {
+  function skillFile(name: string, body: string) {
+    const dir = mkdtempSync(join(tmpdir(), `pi-skill-${name}-`))
+    const filePath = join(dir, 'SKILL.md')
+    writeFileSync(filePath, `---\nname: ${name}\n---\n${body}`)
+    return { name, description: name, filePath, baseDir: dir, disableModelInvocable: false }
+  }
+
+  it('gives each skill the wording up to the next call', async () => {
+    const animate = skillFile('animate', '# Build motion\n')
+    const inner = createAgentSession(createSessionManager(), [
+      animate,
+      skillFile('review', '# Review motion\n')
+    ])
+    const capture = vi.fn()
+    ;(inner as unknown as { prompt: unknown }).prompt = vi.fn(async (message: string) => {
+      capture(message)
+    })
+
+    await new AgentSessionWrapper(inner).send({
+      type: 'prompt',
+      message: '/skill:animate build it /skill:review check the motion'
+    })
+
+    const sent = capture.mock.calls[0]![0] as string
+    // Both skills reach Pi as blocks; neither becomes the other's argument.
+    expect(sent).toContain('<skill name="animate"')
+    expect(sent).toContain('<skill name="review"')
+    expect(sent).toContain('# Build motion')
+    expect(sent).toContain('# Review motion')
+    expect(sent.startsWith('/skill:animate')).toBe(false)
+    // "build it" belongs to animate, "check the motion" belongs to review.
+    const animateAt = sent.indexOf('<skill name="animate"')
+    const reviewAt = sent.indexOf('<skill name="review"')
+    expect(sent.indexOf('build it')).toBeGreaterThan(animateAt)
+    expect(sent.indexOf('build it')).toBeLessThan(reviewAt)
+    expect(sent.indexOf('check the motion')).toBeGreaterThan(reviewAt)
+  })
+
+  it('leaves a single-skill prompt exactly as the composer wrote it', async () => {
+    const inner = createAgentSession(createSessionManager(), [skillFile('animate', '# Build motion\n')])
+    const capture = vi.fn()
+    ;(inner as unknown as { prompt: unknown }).prompt = vi.fn(async (message: string) => {
+      capture(message)
+    })
+
+    await new AgentSessionWrapper(inner).send({
+      type: 'prompt',
+      message: '/skill:animate check the motion'
+    })
+
+    expect(capture).toHaveBeenCalledWith('/skill:animate check the motion')
+  })
+
+  it('keeps an unknown later skill as typed so Pi can report it', async () => {
+    const inner = createAgentSession(createSessionManager(), [skillFile('animate', '# Build motion\n')])
+    const capture = vi.fn()
+    ;(inner as unknown as { prompt: unknown }).prompt = vi.fn(async (message: string) => {
+      capture(message)
+    })
+
+    await new AgentSessionWrapper(inner).send({
+      type: 'prompt',
+      message: '/skill:animate /skill:missing check the motion'
+    })
+
+    const sent = capture.mock.calls[0]![0] as string
+    // The resolvable skill is expanded; the unknown call survives for Pi to report.
+    expect(sent).toContain('<skill name="animate"')
+    expect(sent).toContain('/skill:missing')
+    // The wording stays after its own call, not after the expanded block.
+    expect(sent.indexOf('check the motion')).toBeGreaterThan(sent.indexOf('/skill:missing'))
+  })
+})

@@ -1635,6 +1635,7 @@ export const frFR: MessageTree = {
     referenceMatches: 'Autres résultats',
     referenceChats: 'Discussions',
     referenceNoMatches: 'Aucun fichier ni dossier correspondant',
+    referenceOpenFolder: 'Ouvrir le dossier',
     referenceNoChats: 'Aucune discussion correspondante',
     mcpToolInstruction: 'Utilisez l’outil MCP {tool} pour cette demande :',
     slashCommands: 'Commandes avec barre oblique',

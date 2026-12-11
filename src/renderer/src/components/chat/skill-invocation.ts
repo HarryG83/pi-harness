@@ -1,2 +1,7 @@
-export type { ParsedSkillInvocation } from '@shared/skills/skill-invocation'
-export { parseSkillInvocation } from '@shared/skills/skill-invocation'
+export type { ParsedSkillInvocation, SkillMessagePart } from '@shared/skills/skill-invocation'
+export {
+  parseSkillInvocation,
+  parseSkillReferences,
+  skillReferenceNames,
+  splitSkillMessage
+} from '@shared/skills/skill-invocation'

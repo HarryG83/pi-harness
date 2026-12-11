@@ -110,7 +110,7 @@ import {
   referenceChatOptions,
   referenceMatchOptions,
   referencePathOptions,
-  removeReferenceMention,
+  replaceChatReferenceMention,
   replaceReferenceMention,
   splitReferenceQuery,
   REFERENCE_SEARCH_MIN_LENGTH,
@@ -119,7 +119,11 @@ import {
   type ReferenceOption,
   type ReferencePathOption
 } from './composer-references'
-import type { ChatReference } from '@shared/workspace/chat-reference'
+import {
+  activeChatReferences,
+  chatReferenceToken,
+  type ChatReference
+} from '@shared/workspace/chat-reference'
 interface ComposerImageModelTarget {
   providerKey: string
   modelId: string
@@ -201,6 +205,10 @@ let referenceEntryToken = 0
 let referenceSearchToken = 0
 let referenceSearchTimer: ReturnType<typeof setTimeout> | undefined
 const slashQuery = ref<string | null>(null)
+/** Offset of the `/` that opened the slash menu, so a pick replaces only that word. */
+let slashQueryStart = 0
+/** Length of the typed word after that `/`, captured with the offset above. */
+let slashQueryLength = 0
 const unknownSlash = ref(false)
 const slashIndex = ref(0)
 const nativeCommands = ref<NativeSlashCommand[]>([])
@@ -310,7 +318,12 @@ function editQueued(id: string) {
   const current = workspace.draft
   workspace.draft = current.trim() ? `${item.draft.text}\n${current}` : item.draft.text
   if (item.draft.skill && !workspace.draftSkill) workspace.draftSkill = item.draft.skill
-  if (item.draft.chatRef && !workspace.draftChatRef) workspace.draftChatRef = item.draft.chatRef
+  workspace.draftChatRefs = [
+    ...workspace.draftChatRefs,
+    ...item.draft.chatRefs.filter(
+      (reference) => !workspace.draftChatRefs.some((known) => known.id === reference.id)
+    )
+  ]
   workspace.addDraftImages(item.draft.images)
   agentMode.value = item.draft.mode
   historyCursor = null
@@ -783,12 +796,17 @@ const hasTooManyImageSources = computed(
   () => selectedImageModel.value && workspace.draftImages.length > 1
 )
 const draftEmpty = computed(() => !workspace.draft.trim())
+// Only the chats the draft still names count: deleting a `#Title` from the text
+// drops that reference instead of leaving a stale one behind.
+const draftChatReferences = computed(() =>
+  activeChatReferences(workspace.draft, workspace.draftChatRefs)
+)
 // A conversation that already has turns accepts an empty composer as "continue".
 const continuesHistory = computed(
   () =>
     draftEmpty.value &&
     !workspace.draftSkill &&
-    !workspace.draftChatRef &&
+    !draftChatReferences.value.length &&
     workspace.draftImages.length === 0 &&
     !selectedImageModel.value &&
     agent.messages.length > 0
@@ -804,7 +822,7 @@ const canSend = computed(
       : Boolean(
           workspace.draft.trim() ||
           workspace.draftSkill ||
-          workspace.draftChatRef ||
+          draftChatReferences.value.length ||
           workspace.draftImages.length ||
           continuesHistory.value
         )) &&
@@ -893,6 +911,27 @@ function loadSlashCommands(): Promise<void> | undefined {
   return commandLoad
 }
 
+function applySlashCommandText(replacement: string) {
+  const draft = workspace.draft
+  // Replace only the typed `/word`, so a command inserted mid-draft keeps the
+  // surrounding text instead of wiping the whole composer. The caret is the
+  // source of truth here: a cached offset can lag the last keystroke.
+  const sel = editorSelection()?.end ?? draft.length
+  const active = activeSlashQuery(draft, sel)
+  const start = active?.start ?? slashQueryStart
+  const end = start + 1 + (active?.text.length ?? slashQueryLength)
+  workspace.draft = `${draft.slice(0, start)}${replacement}${draft.slice(end)}`
+  const cursor = start + replacement.length
+  slashQuery.value = null
+  unknownSlash.value = false
+  referenceMention.value = null
+  chatReferenceMention.value = null
+  syncEditorText()
+  focus()
+  setEditorSelection(cursor)
+  updateReferenceMention(workspace.draft, cursor)
+}
+
 function selectSlashCommand(command: ChatCommandOption) {
   if (command.disabled) {
     toast.warning(t('workspace.slashUnavailable'))
@@ -900,21 +939,10 @@ function selectSlashCommand(command: ChatCommandOption) {
   }
   // An MCP tool is a Pi tool rather than a slash command: ask Pi to call it.
   if (command.source === 'mcp') {
-    workspace.draft = `${t('workspace.mcpToolInstruction', { tool: command.name })} `
-    slashQuery.value = null
-    unknownSlash.value = false
-    referenceMention.value = null
-    chatReferenceMention.value = null
-    syncEditorText()
-    focus()
+    applySlashCommandText(`${t('workspace.mcpToolInstruction', { tool: command.name })} `)
     return
   }
-  workspace.draft = `/${command.label ?? command.name} `
-  slashQuery.value = null
-  unknownSlash.value = false
-  referenceMention.value = null
-  syncEditorText()
-  focus()
+  applySlashCommandText(`/${command.label ?? command.name} `)
 }
 
 async function submitSlashCommand() {
@@ -1103,6 +1131,29 @@ function ensureMcpTools() {
   void agent.refreshTools(id)
 }
 
+/**
+ * The `/word` starting immediately before the caret, if the caret sits in one.
+ *
+ * A slash opens the menu anywhere in the draft, not only at the very start, so a
+ * command can be typed after existing text. It must begin a word: `path/word` and
+ * `https://host/x` stay plain text instead of hijacking the caret.
+ */
+function activeSlashQuery(
+  value: string,
+  cursor: number | null
+): { text: string; start: number } | null {
+  if (cursor === null || cursor > value.length) return null
+  const slash = value.lastIndexOf('/', cursor)
+  if (slash < 0) return null
+  // A word boundary, or the slash that opens the line.
+  if (slash > 0 && !/[\s([{"']/.test(value[slash - 1]!)) return null
+  // Whitespace closes the word, so `/skill:a fix` no longer matches once typing moves on.
+  if (/[\s]/.test(value.slice(slash + 1, cursor))) return null
+  const text = value.slice(slash + 1, cursor)
+  if (!/^[\p{L}\p{N}_.:-]*$/u.test(text)) return null
+  return { text, start: slash }
+}
+
 function updateReferenceMention(value = workspace.draft, cursor = editorSelection()?.end ?? null) {
   if (selectedImageModel.value) {
     referenceMention.value = null
@@ -1110,13 +1161,14 @@ function updateReferenceMention(value = workspace.draft, cursor = editorSelectio
     slashQuery.value = null
     return
   }
-  const query =
-    !workspace.draftSkill && cursor === value.length
-      ? /^\/([\p{L}\p{N}_.:-]*)$/u.exec(value)?.[1]
-      : undefined
-  const opening = slashQuery.value === null && query !== undefined
-  slashQuery.value = query ?? null
-  if (query !== undefined) {
+  const query = !workspace.draftSkill ? activeSlashQuery(value, cursor) : null
+  const opening = slashQuery.value === null && query !== null
+  if (query) {
+    slashQueryStart = query.start
+    slashQueryLength = query.text.length
+  }
+  slashQuery.value = query?.text ?? null
+  if (query) {
     referenceMention.value = null
     chatReferenceMention.value = null
     syncMenuPosition()
@@ -1337,11 +1389,9 @@ function enterReferenceLevel(option: ReferencePathOption) {
 function selectReference(option: ReferenceOption) {
   const mention = referenceMention.value
   if (!mention) return
-  if (option.kind === 'directory') {
-    enterReferenceLevel(option)
-    return
-  }
-  const replacement = replaceReferenceMention(workspace.draft, mention, option.reference)
+  // Picking a folder references it; only `>` or Tab open the next level.
+  const reference = option.kind === 'directory' ? `${option.reference}/` : option.reference
+  const replacement = replaceReferenceMention(workspace.draft, mention, reference)
   workspace.draft = replacement.text
   referenceMention.value = null
   void nextTick(() => {
@@ -1355,23 +1405,21 @@ function selectChatReference(option: ReferenceChatOption) {
   const mention = chatReferenceMention.value
   if (!mention) return
   const reference: ChatReference = { id: option.id, title: option.label, path: option.path }
-  const replacement = removeReferenceMention(workspace.draft, mention)
+  // The mention stays where it was typed, so the wording typed next belongs to
+  // this chat until another `#` starts the next one.
+  const replacement = replaceChatReferenceMention(
+    workspace.draft,
+    mention,
+    chatReferenceToken(reference)
+  )
   workspace.draft = replacement.text
-  workspace.draftChatRef = reference
+  if (!workspace.draftChatRefs.some((known) => known.id === reference.id))
+    workspace.draftChatRefs = [...workspace.draftChatRefs, reference]
   chatReferenceMention.value = null
   void nextTick(() => {
     syncEditorText()
     editor.value?.focus({ preventScroll: true })
     setEditorSelection(replacement.cursor)
-  })
-}
-
-function removeChatReference() {
-  if (inputLocked.value) return
-  workspace.draftChatRef = null
-  void nextTick(() => {
-    editor.value?.focus({ preventScroll: true })
-    setEditorSelection(0)
   })
 }
 
@@ -1647,9 +1695,16 @@ function onKeydown(e: KeyboardEvent) {
       }
       return
     }
-    if ((e.key === 'Enter' || e.key === 'Tab') && activeReference.value) {
+    if (e.key === 'Enter' && activeReference.value) {
       e.preventDefault()
       selectReference(activeReference.value)
+      return
+    }
+    // Tab walks into a folder, so Enter and a click can both pick it.
+    if (e.key === 'Tab' && activeReference.value) {
+      e.preventDefault()
+      if (activeReference.value.kind === 'directory') enterReferenceLevel(activeReference.value)
+      else selectReference(activeReference.value)
       return
     }
     if (e.key === 'Escape') {
@@ -1698,16 +1753,6 @@ function onKeydown(e: KeyboardEvent) {
     navigateInputHistory(e.key === 'ArrowUp' ? -1 : 1, selection.start)
   ) {
     e.preventDefault()
-    return
-  }
-  if (
-    e.key === 'Backspace' &&
-    workspace.draftChatRef &&
-    selection?.start === 0 &&
-    selection.end === 0
-  ) {
-    e.preventDefault()
-    removeChatReference()
     return
   }
   if (e.key === 'Enter' && e.shiftKey && !e.isComposing && e.keyCode !== 229) {
@@ -2046,7 +2091,7 @@ watch(selectedImageModel, (selected) => {
     slashQuery.value = null
     unknownSlash.value = false
     workspace.draftSkill = null
-    workspace.draftChatRef = null
+    workspace.draftChatRefs = []
   }
 })
 
@@ -2307,27 +2352,6 @@ onBeforeUnmount(() => {
           class="composer-text-area relative z-10 w-full cursor-text whitespace-pre-wrap break-words bg-transparent text-[14px] leading-[1.65] text-[var(--text-primary)]"
           data-testid="composer-text-scroll"
         >
-          <span
-            v-if="workspace.draftChatRef"
-            data-testid="composer-chat-reference"
-            contenteditable="false"
-            :title="workspace.draftChatRef.path"
-            class="mr-1 inline-flex h-6 max-w-[70%] translate-y-[1px] items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-tint)] pl-2 pr-1 align-baseline font-[family-name:var(--font-mono)] text-[11px] font-medium leading-none text-[var(--accent)]"
-          >
-            <span class="truncate">#{{ workspace.draftChatRef.title }}</span>
-            <button
-              type="button"
-              tabindex="-1"
-              class="inline-flex size-4 shrink-0 items-center justify-center rounded-full hover:bg-[var(--bg-hover)]"
-              :title="`${$t('common.delete')} #${workspace.draftChatRef.title}`"
-              :aria-label="`${$t('common.delete')} #${workspace.draftChatRef.title}`"
-              :disabled="inputLocked"
-              @mousedown.prevent
-              @click.stop="removeChatReference"
-            >
-              <X aria-hidden="true" class="size-2.5" :stroke-width="2" />
-            </button>
-          </span>
           <div
             ref="editor"
             data-testid="composer-editor"
@@ -2364,9 +2388,7 @@ onBeforeUnmount(() => {
             aria-autocomplete="list"
             :data-placeholder="$t('workspace.composerPlaceholder')"
             :data-empty="
-              !workspace.draft && !workspace.draftSkill && !workspace.draftChatRef
-                ? 'true'
-                : 'false'
+              !workspace.draft && !workspace.draftSkill ? 'true' : 'false'
             "
             class="composer-editor min-w-[1px] whitespace-pre-wrap break-words outline-none"
             @focus="onEditorFocus"
@@ -2490,9 +2512,9 @@ onBeforeUnmount(() => {
                   type="button"
                   tabindex="-1"
                   data-testid="composer-reference-open"
-                  class="inline-flex size-5 shrink-0 items-center justify-center rounded-[var(--radius-xs)] opacity-70 hover:bg-[var(--bg-hover)] hover:text-[var(--accent)] hover:opacity-100 focus-visible:text-[var(--accent)] focus-visible:opacity-100"
-                  :aria-label="$t('common.open')"
-                  :title="$t('common.open')"
+                  class="inline-flex size-5 shrink-0 items-center justify-center rounded-[var(--radius-xs)] text-[var(--text-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--accent)] focus-visible:text-[var(--accent)]"
+                  :aria-label="$t('workspace.referenceOpenFolder')"
+                  :title="$t('workspace.referenceOpenFolder')"
                   @mousedown.stop.prevent
                   @click.stop="enterReferenceLevel(entry.option)"
                 >

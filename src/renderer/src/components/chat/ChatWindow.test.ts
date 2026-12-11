@@ -422,3 +422,94 @@ it('sends the continue prompt forwarded by an empty composer with history', asyn
     wrapper.unmount()
   }
 })
+
+it('keeps every skill call in a multi-skill draft instead of rebuilding one skill', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  )
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
+  window.piSwitch = { on: vi.fn(() => () => undefined) } as unknown as PiSwitchAPI
+  setActivePinia(createPinia())
+  const agent = useAgentStore()
+  const sessions = useSessionStore()
+  const workspace = useWorkspaceStore()
+  sessions.addTransientSession('session-1', '/project', 'Plan')
+  sessions.selectSession('session-1')
+  agent.toolPreset = 'full'
+  workspace.draft = '/skill:animate /skill:review-animations check the motion'
+  const send = vi.spyOn(agent, 'send').mockResolvedValue('session-1')
+  const wrapper = shallowMount(ChatWindow, { global: { plugins: [i18n] } })
+  try {
+    wrapper.getComponent<typeof ChatComposer>(ChatComposer).vm.$emit('send', null, 'agent')
+    await flushPromises()
+    expect(send).toHaveBeenCalledWith(
+      'session-1',
+      null,
+      '/skill:animate /skill:review-animations check the motion',
+      agent.toolPreset,
+      [],
+      '/skill:animate /skill:review-animations check the motion',
+      'auto',
+      'steer'
+    )
+  } finally {
+    wrapper.unmount()
+  }
+})
+
+it('sends every referenced chat inline, with the wording that follows each one', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    }
+  )
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() })
+  window.piSwitch = { on: vi.fn(() => () => undefined) } as unknown as PiSwitchAPI
+  setActivePinia(createPinia())
+  const agent = useAgentStore()
+  const sessions = useSessionStore()
+  const workspace = useWorkspaceStore()
+  sessions.addTransientSession('session-1', '/project', 'Plan')
+  sessions.selectSession('session-1')
+  agent.toolPreset = 'full'
+  workspace.draftChatRefs = [
+    { id: 'chat-1', title: 'Parser design', path: '/sessions/parser.jsonl' },
+    { id: 'chat-2', title: 'Review notes', path: '/sessions/review.jsonl' }
+  ]
+  workspace.draft = '#Parser design keep the tokens #Review notes check them'
+  const send = vi.spyOn(agent, 'send').mockResolvedValue('session-1')
+  const wrapper = shallowMount(ChatWindow, { global: { plugins: [i18n] } })
+  try {
+    wrapper.getComponent<typeof ChatComposer>(ChatComposer).vm.$emit('send', null, 'agent')
+    await flushPromises()
+    const expected = [
+      'Referenced chat: Parser design',
+      'Session log: /sessions/parser.jsonl',
+      '',
+      'keep the tokens',
+      '',
+      'Referenced chat: Review notes',
+      'Session log: /sessions/review.jsonl',
+      '',
+      'check them'
+    ].join('\n')
+    expect(send).toHaveBeenCalledWith(
+      'session-1',
+      null,
+      expected,
+      agent.toolPreset,
+      [],
+      '#Parser design keep the tokens #Review notes check them',
+      'auto',
+      'steer'
+    )
+  } finally {
+    wrapper.unmount()
+  }
+})

@@ -25,6 +25,9 @@ import { SessionIndexClient, type SessionIndex } from './session-index-client'
 import { atomicWriteText } from '../services/storage'
 import { userInputText } from '@shared/workspace/session-input'
 
+/** Session ids become part of a file name; anything else is never a session file. */
+const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+
 export class SessionService {
   private pathCache = new Map<string, string>()
   private pathToId = new Map<string, string>()
@@ -124,6 +127,8 @@ export class SessionService {
         this.pathToId.delete(sessionPathKey(cached))
       }
     }
+    const located = await this.findSessionFile(sessionId)
+    if (located) return located
     await this.list()
     const resolved = this.pathCache.get(sessionId)
     if (!resolved) return null
@@ -140,6 +145,13 @@ export class SessionService {
     const key = sessionPathKey(filePath)
     const cached = this.pathToId.get(key)
     if (cached) return cached
+    // A session file names its own id in its header, so a continuation link
+    // does not need the ids of every other session on disk.
+    const header = await readSessionHeader(filePath)
+    if (header?.id) {
+      this.cachePath(header.id, filePath)
+      return header.id
+    }
     await this.list()
     return this.pathToId.get(key)
   }
@@ -311,6 +323,38 @@ export class SessionService {
     return filePath
   }
 
+  /**
+   * Find a persisted session file from the session directories alone.
+   *
+   * Native Pi names every transcript `<timestamp>_<sessionId>.jsonl` inside a
+   * per-project directory, so a directory walk is enough. Reading the index
+   * instead parses every transcript of every project, and opening one
+   * conversation must not wait for all of them.
+   */
+  private async findSessionFile(sessionId: string): Promise<string | null> {
+    if (!SESSION_ID_PATTERN.test(sessionId)) return null
+    const wanted = `${sessionId.toLowerCase()}.jsonl`
+    const suffixed = `_${wanted}`
+    let root: string
+    let entries: string[]
+    try {
+      root = this.sessionsRoot()
+      entries = await readdir(root, { recursive: true })
+    } catch {
+      // No sessions directory yet, or an unreadable one: the index still decides.
+      return null
+    }
+    for (const entry of entries) {
+      const name = path.basename(entry).toLowerCase()
+      if (name !== wanted && !name.endsWith(suffixed)) continue
+      const filePath = path.join(root, entry)
+      if (!(await stat(filePath).then((info) => info.isFile(), () => false))) continue
+      this.cachePath(sessionId, filePath)
+      return filePath
+    }
+    return null
+  }
+
   private async loadAll(): Promise<SessionInfo[]> {
     let piSessions: PiSessionInfoLike[]
     try {
@@ -446,8 +490,9 @@ export class SessionService {
 }
 
 export async function readSessionHeader(filePath: string): Promise<SessionHeader | null> {
-  const fh = await open(filePath, 'r')
+  let fh: Awaited<ReturnType<typeof open>> | null = null
   try {
+    fh = await open(filePath, 'r')
     const buffer = Buffer.alloc(64 * 1024)
     const { bytesRead } = await fh.read(buffer, 0, buffer.length, 0)
     const data = buffer.subarray(0, bytesRead)
@@ -458,9 +503,10 @@ export async function readSessionHeader(filePath: string): Promise<SessionHeader
     const header = JSON.parse(firstLine) as SessionHeader
     return header.type === 'session' ? header : null
   } catch {
+    // Unreadable or gone: callers treat a missing header as "not a session file".
     return null
   } finally {
-    await fh.close()
+    await fh?.close()
   }
 }
 

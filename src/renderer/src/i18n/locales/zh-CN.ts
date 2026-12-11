@@ -1600,6 +1600,7 @@ export const zhCN: MessageTree = {
     referenceMatches: '其他匹配',
     referenceChats: '会话',
     referenceNoMatches: '没有匹配的文件或文件夹',
+    referenceOpenFolder: '打开文件夹',
     referenceNoChats: '没有匹配的会话',
     mcpToolInstruction: '请使用 MCP 工具 {tool} 处理这个请求：',
     slashCommands: '斜杠命令',
