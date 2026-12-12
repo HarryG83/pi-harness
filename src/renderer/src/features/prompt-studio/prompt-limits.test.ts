@@ -22,13 +22,14 @@ describe('prompt limit overrides', () => {
     expect(promptLimitForModel({}, 'flux')).toBe(2500)
     expect(promptLimitForModel({ flux: 1200 }, 'flux')).toBe(1200)
     expect(promptLimitForModel({ flux: 1200 }, 'kling')).toBe(2500)
+    expect(promptLimitForModel({ flux: 0 }, 'flux')).toBeNull()
   })
 
   it('reads only valid stored entries', () => {
     const store = storeOf(
       JSON.stringify({ flux: 1200, kling: 0, wan: '900', sora: 3000.5, veo: 3600 })
     )
-    expect(readPromptLimits(store)).toEqual({ flux: 1200, veo: 3600 })
+    expect(readPromptLimits(store)).toEqual({ flux: 1200, kling: 0, veo: 3600 })
     expect(readPromptLimits(storeOf('not json'))).toEqual({})
     expect(readPromptLimits(storeOf('[1,2]'))).toEqual({})
   })

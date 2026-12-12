@@ -33,7 +33,6 @@ beforeEach(async () => {
   mocks.directory = await fs.mkdtemp(path.join(os.tmpdir(), 'updater-main-'))
 })
 afterEach(async () => {
-  ;(await import('./index')).stopAutomaticUpdates()
   await fs.rm(mocks.directory, { recursive: true, force: true })
 })
 it.each(['2.2.0', '2.2.1'])(
@@ -111,15 +110,13 @@ it('opens only the fixed official release page', async () => {
     'https://github.com/wangmiaozero/pi-harness/releases/latest'
   )
 })
-it('persists the opt-out and does not install when deferred or stopped', async () => {
+it('persists the opt-out and does not install when deferred', async () => {
   const updater = await import('./index')
   await updater.updatePreferences({ autoCheck: false, autoDownload: false })
   expect(updater.deferUpdate()).toMatchObject({
     canInstall: false,
     preferences: { autoCheck: false }
   })
-  updater.startAutomaticUpdates(0)
-  await new Promise((resolve) => setTimeout(resolve, 10))
   expect(mocks.fetch).not.toHaveBeenCalled()
   expect(mocks.quit).not.toHaveBeenCalled()
 })
@@ -136,8 +133,6 @@ it('loads persisted startup state before answering a state request', async () =>
     preferences: { autoCheck: false, autoDownload: false },
     canInstall: false
   })
-  updater.startAutomaticUpdates(0)
-  await new Promise((resolve) => setTimeout(resolve, 20))
   expect(mocks.fetch).not.toHaveBeenCalled()
   mocks.fetch.mockResolvedValue(new Response(JSON.stringify({ tag_name: 'v2.2.1' })))
   expect(await updater.checkForUpdates()).toMatchObject({ status: 'idle', latestVersion: '2.2.1' })

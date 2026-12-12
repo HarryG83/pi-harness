@@ -35,10 +35,8 @@ export class UpdateManager {
   private file: string | null = null
   private task: Promise<AppUpdateState> | null = null
   private controller: AbortController | null = null
-  private timer: ReturnType<typeof setTimeout> | null = null
   private listeners = new Set<(state: AppUpdateState) => void>()
   private loading: Promise<void> | null = null
-  private stopped = true
   private lastAction: 'check' | 'download' = 'check'
   constructor(private readonly options: UpdateManagerOptions) {
     this.state = {
@@ -160,7 +158,6 @@ export class UpdateManager {
     const preferences = updatePreferencesSchema.parse(next)
     await atomicWriteJson(path.join(this.options.directory, 'preferences.json'), preferences)
     this.set({ preferences })
-    this.schedule()
     return this.snapshot()
   }
   check(): Promise<AppUpdateState> {
@@ -170,7 +167,6 @@ export class UpdateManager {
     this.task = this.performCheck().finally(() => {
       this.task = null
       this.controller = null
-      this.schedule()
     })
     return this.task
   }
@@ -254,7 +250,6 @@ export class UpdateManager {
     this.task = this.performDownload().finally(() => {
       this.task = null
       this.controller = null
-      this.schedule()
     })
     return this.task
   }
@@ -452,24 +447,4 @@ export class UpdateManager {
   defer() {
     return this.snapshot()
   } // Explicitly never register install-on-quit.
-  start(delay = 10_000) {
-    this.stopped = false
-    void this.initialize().then(() => this.schedule(delay))
-  }
-  stop() {
-    this.stopped = true
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = null
-    this.controller?.abort()
-  }
-  private schedule(delay = 6 * 60 * 60_000) {
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = null
-    if (this.stopped || !this.options.packaged || !this.state.preferences.autoCheck) return
-    this.timer = setTimeout(() => {
-      this.timer = null
-      void this.check()
-    }, delay)
-    this.timer.unref()
-  }
 }

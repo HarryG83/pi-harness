@@ -958,7 +958,7 @@ async function save() {
               maxPromptLength: videoCapability.value ? promptLimit : null,
               openaiReference:
                 videoCapability.value && videoProtocol.value === 'openai-videos'
-                  ? ((videoOpenaiReference.value || 'multipart') as
+                  ? ((videoOpenaiReference.value || 'json') as
                       | 'multipart'
                       | 'json')
                   : null,
@@ -1779,7 +1779,7 @@ onMounted(async () => {
             />
             <Select
               v-if="videoProtocol === 'openai-videos'"
-              :model-value="videoOpenaiReference || 'multipart'"
+              :model-value="videoOpenaiReference || 'json'"
               :label="$t('models.openaiReference')"
               :options="openaiReferenceOptions"
               :hint="$t('models.openaiReferenceHint')"

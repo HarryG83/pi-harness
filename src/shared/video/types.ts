@@ -180,7 +180,7 @@ export interface VideoModelMedia {
   generationDefaults?: VideoParameterDefaults
   overrides?: VideoParameterOverrides
   customJson?: VideoCustomJsonConfig
-  /** How `openai-videos` carries the reference image; absent means `multipart`. */
+  /** How `openai-videos` carries the reference image; absent means `json`. */
   openaiReference?: OpenAiVideoReferenceForm
   /** Accepted values for the parameters this model routes. */
   constraints?: VideoParameterConstraints

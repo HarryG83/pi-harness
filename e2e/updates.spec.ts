@@ -15,7 +15,7 @@ const updaterModuleUrl = pathToFileURL(
   path.resolve('node_modules/electron-updater/out/main.js')
 ).href
 
-test('development builds check the public release API from the always-available updates page', async ({
+test('development builds check the public release API from the settings page', async ({
   electronApp,
   page
 }) => {
@@ -32,10 +32,7 @@ test('development builds check the public release API from the always-available 
   expect(result).toMatchObject({ supported: true, status: 'idle', available: false })
 
   await page.locator('a[href="#/settings"]').click()
-  await page.getByTestId('settings-section-updates').click()
-  await expect(
-    page.getByRole('button', { name: /检查更新|Check for updates/ }).first()
-  ).toBeVisible()
+  await expect(page.getByTestId('settings-section-updates')).toHaveCount(0)
   await expect(page.getByTestId('settings-version')).toContainText(APP_VERSION)
 })
 
@@ -58,9 +55,13 @@ test('packaged update recovery offers the manual release download', async ({
   })
 
   await page.evaluate(() => {
-    window.location.hash = '/settings/updates'
+    window.location.hash = '/settings'
   })
-  await page.getByRole('button', { name: /检查更新|Check for updates/ }).click()
+  expect(await page.evaluate(() => window.piSwitch.updater.check())).toMatchObject({
+    status: 'manual_fallback',
+    available: true,
+    latestVersion: nextVersion
+  })
   await expect(
     page
       .getByText(new RegExp(`发现新版本 ${nextVersion}|Update ${nextVersion} is available`))
@@ -82,7 +83,7 @@ test('packaged update recovery offers the manual release download', async ({
   }, updaterModuleUrl)
   expect(listenerCount).toBe(0)
 
-  await page.getByRole('button', { name: /前往下载|Go to downloads/ }).click()
+  await page.evaluate(() => window.piSwitch.updater.openReleasePage())
   await expect
     .poll(() =>
       electronApp.evaluate(
@@ -90,7 +91,6 @@ test('packaged update recovery offers the manual release download', async ({
       )
     )
     .toBe(releasePage)
-  await expect(page.getByRole('button', { name: /安装并重启|Install & Restart/ })).toHaveCount(0)
 
   // Test the actual registered IPC boundary, including rejection of extra URLs.
   const rejected = await electronApp.evaluate(({ ipcMain, BrowserWindow }, channel) => {
@@ -122,13 +122,12 @@ test('confirms the current version when automatic-update metadata is missing', a
   })
   await routeReleaseNetwork(electronApp, { latest: { tag_name: `v${APP_VERSION}` } })
   await page.evaluate(() => {
-    window.location.hash = '/settings/updates'
+    window.location.hash = '/settings'
   })
-  await page.getByRole('button', { name: /检查更新|Check for updates/ }).click()
-  await expect(page.getByText(/已是最新版本|is up to date/).first()).toBeVisible()
-  expect(await page.evaluate(() => window.piSwitch.updater.state())).toMatchObject({
+  expect(await page.evaluate(() => window.piSwitch.updater.check())).toMatchObject({
     status: 'idle',
-    available: false
+    available: false,
+    latestVersion: APP_VERSION
   })
 })
 
@@ -146,10 +145,13 @@ test('manual download rejects unsigned releases without revealing or installing 
     latest: { tag_name: `v${nextVersion}`, draft: false, prerelease: false }
   })
   await page.evaluate(() => {
-    window.location.hash = '/settings/updates'
+    window.location.hash = '/settings'
   })
-  await page.getByRole('button', { name: /检查更新|Check for updates/ }).click()
-  await expect(page.getByRole('button', { name: /下载安装包|Download installer/ })).toHaveCount(0)
+  expect(await page.evaluate(() => window.piSwitch.updater.check())).toMatchObject({
+    available: true,
+    signature: 'missing',
+    canInstall: false
+  })
   await page.evaluate(() => window.piSwitch.updater.download())
   await expect
     .poll(() => page.evaluate(() => window.piSwitch.updater.state()))

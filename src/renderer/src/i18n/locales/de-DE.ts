@@ -395,7 +395,7 @@ export const deDE: MessageTree = {
     videoCustomJson: 'Eigenes JSON-Mapping',
     videoCustomJsonHint: 'Nur Pfade, kein JS, keine Zugangsdaten. Für custom-json erforderlich.',
     openaiReference: 'Feld für das Referenzbild',
-    openaiReferenceHint: 'Sora lädt das Bild als Dateipart hoch; Relays akzeptieren meist nur einen JSON-String.',
+    openaiReferenceHint: 'Das Referenzbild wird standardmäßig als JSON-String gesendet (von Relays akzeptiert); multipart nur für die offizielle Sora-API wählen.',
     openaiReference_multipart: 'Multipart-Datei-Upload (Sora)',
     openaiReference_json: 'JSON-String im Body',
     openaiReferenceRelayHint: 'Dieses Modell ist kein Sora-Modell, /v1/videos ist nur die Konvention deines Relays. Ein Proxy kann das Multipart-Referenzbild ablehnen oder ignorieren.',

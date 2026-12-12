@@ -342,11 +342,9 @@ Parameters: response_format {aspect_ratio, image_size, mime_type}. Ratios 1:1, 3
     kind: 'image',
     style: '主体+背景+风格；画内文字 ≤25 字符',
     verification: 'official',
-    unverified: [
-      'Imagen 4 是否支持 negativePrompt 未验证（负面词页面只列了 imagen-3.0 的模型 ID）',
-      'promptLanguage 支持的语言列表未验证',
-      '多主体规则这份指南没写'
-    ],
+    unverified: ['Imagen 4 是否支持 negativePrompt 未验证（负面词页面只列了 imagen-3.0 的模型 ID）', 'promptLanguage 支持的语言列表未验证', '多主体规则这份指南没写'],
+    // parameters.aspectRatio; 1:1 is the documented default.
+    aspectRatios: ['1:1', '3:4', '4:3', '16:9', '9:16'],
     guidance: `Structure: subject -> context/background -> style or medium -> light and mood. Official wording: "Prompts don't need to be long or complex, but most good prompts are descriptive and clear."
 
 - Descriptive sentences; photography vocabulary is understood — camera distance and angle, light (natural / dramatic / warm / cold), camera settings (motion blur, soft focus, bokeh, portrait), lenses (35mm, 50mm, fisheye, wide angle, macro), film (black and white, polaroid), material ("...made of..."), and quality terms (high-quality, 4K, HDR, Studio Photo, detailed). Use the word "portrait" for faces.
@@ -364,6 +362,8 @@ Parameters: parameters.aspectRatio 1:1 (default) / 3:4 / 4:3 / 16:9 / 9:16, samp
     style: '描述画面 + `--参数` 结尾',
     verification: 'official',
     unverified: ['中文画内文字渲染未验证'],
+    // --ar takes a W:H ratio; 1:1 is the documented default.
+    aspectRatios: ['16:9', '9:16', '4:3', '3:2', '1:1', '21:9'],
     guidance: `Structure: comma-separated descriptive phrases (medium, subject, action, setting, light, mood, colour), then the parameters at the very end.
 
 - Describe the picture; do not write instructions to the model.
@@ -385,6 +385,8 @@ Example: cinematic still of a lone cyclist on a rain-slick street at dawn, cold 
     style: '官方七段模块模板',
     verification: 'official',
     unverified: ['画内文字的引号与大小写规则：官方页面超时未抓到', '中文提示词支持未验证'],
+    // size accepts a ratio or WxH; these are the documented preset ratios.
+    aspectRatios: ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3'],
     guidance: `Structure (official universal template, keep the order):
 [SUBJECT + ACTION], [COMPOSITION], [CONTEXT], [MEDIUM], [STYLE], [VIBE], [ATTRIBUTES: lighting, color, texture, technical details]
 
@@ -454,6 +456,7 @@ Parameters (separate from the prompt): quality auto|low|medium|high|xhigh|max, s
       '画内文字官方未提，按不支持处理',
       '角色一致性机制未验证'
     ],
+    aspectRatios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
     guidance: `Structure: four official layers, in this order.
 1. Main action or subject.
 2. Dialogue or key sound event — always in double quotes (the quotes tell the model to match that audio).
@@ -531,6 +534,7 @@ Parameters: size W*H (e.g. 1920*1080, not a ratio string), 480P / 1080P, duratio
     style: '摄影段在最前的五段公式；原生音频规则明确',
     verification: 'official',
     unverified: ['语言规则官方未写', '画内文字官方指南没提'],
+    aspectRatios: ['16:9', '9:16'],
     guidance: `Structure (official five-part formula — keep the order, cinematography comes first, which is the opposite of most models):
 [Cinematography] + [Subject] + [Action] + [Context] + [Style & Ambiance]
 Audio is its own layer after those five parts.
@@ -582,6 +586,8 @@ Parameters: prompt_optimizer default true (it rewrites the prompt — turn it of
     style: '完整句子；18 词镜头术语表；末帧接续',
     verification: 'official',
     unverified: ['音频能力五篇官方文档都没写（第三方普遍说无声）', '画内文字官方没写'],
+    // ratios 16:9 1280x720, 9:16 720x1280, 1:1 960x960, 4:3 1104x832, 3:4 832x1104, 21:9 1584x672
+    aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
     guidance: `Structure: complete sentences built on who / what / when / where / how.
 - Text-to-video shape: [Camera] shot of [a subject/object] [action] in [environment]. [Supporting component descriptions]
 - Image-to-video shape: The camera [motion description] as the subject [action]. [Additional descriptions]
@@ -642,8 +648,7 @@ Sourcing: the field names above are the only part the spec library records, and 
   }
 ]
 
-/** Human-readable source level, handed to the writer model with the rules. */
-export const PROMPT_SPEC_VERIFICATION_LABELS: Record<PromptSpecVerification, string> = {
+/** Human-readable source level, handed to the writer model with the rules. */export const PROMPT_SPEC_VERIFICATION_LABELS: Record<PromptSpecVerification, string> = {
   official: 'official（官方文档原文）',
   platform: 'platform（第三方平台文档，结构可信）',
   inferred: 'inferred（从官方示例反推）',

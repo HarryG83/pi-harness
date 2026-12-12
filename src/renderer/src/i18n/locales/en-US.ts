@@ -392,7 +392,7 @@ export const enUS = {
     videoCustomJson: 'Custom JSON mapping',
     videoCustomJsonHint: 'Only literal paths — no JS, no credentials. Selecting custom-json requires this mapping.',
     openaiReference: 'Reference image field',
-    openaiReferenceHint: 'Sora takes the image as an uploaded file; relays usually accept a JSON string.',
+    openaiReferenceHint: 'The reference image is sent as a JSON string by default, which relays accept; pick multipart only for the official Sora API.',
     openaiReference_multipart: 'multipart file upload (Sora)',
     openaiReference_json: 'JSON string in the body',
     openaiReferenceRelayHint: 'This model is not a Sora model, so /v1/videos is only your relay convention. A proxy may reject or ignore the multipart reference image; pick the vendor protocol when the relay exposes one.',

@@ -30,6 +30,9 @@ onBeforeUnmount(() => URL.revokeObjectURL(url))
         <span class="image-turn__model" :title="work.fallbackModelId ?? work.modelId">
           {{ work.fallbackModelId ?? work.modelId }}
         </span>
+        <span v-if="work.fallbackModelId" class="image-turn__svg-badge">{{
+          $t('imageStudio.svgFallback')
+        }}</span>
         <a
           :href="url"
           :download="filename"
@@ -106,6 +109,17 @@ onBeforeUnmount(() => URL.revokeObjectURL(url))
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.image-turn__svg-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-surface-raised);
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .image-turn__actions a {
   display: grid;

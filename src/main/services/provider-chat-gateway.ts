@@ -214,11 +214,16 @@ function responsesFormat(raw: unknown) {
 export function chatToResponses(payload: Json): Json {
   const input: unknown[] = []
   const customCalls = new Set<string>()
+  // An upstream rejects a tool output with no matching call before it, which
+  // history can contain after a fork, a compaction or an interrupted run.
+  const pendingCalls = new Set<string>()
   for (const raw of list(payload.messages)) {
     const message = record(raw)
     const role = text(message.role)
     if (role === 'tool') {
       const callId = text(message.tool_call_id)
+      if (!pendingCalls.has(callId)) continue
+      pendingCalls.delete(callId)
       input.push({
         type: customCalls.has(callId) ? 'custom_tool_call_output' : 'function_call_output',
         call_id: callId,
@@ -238,6 +243,7 @@ export function chatToResponses(payload: Json): Json {
       if (call.type === 'custom') {
         const custom = record(call.custom)
         customCalls.add(callId)
+        pendingCalls.add(callId)
         input.push({
           type: 'custom_tool_call',
           call_id: callId,
@@ -248,6 +254,7 @@ export function chatToResponses(payload: Json): Json {
       }
       const fn = record(call.function)
       if (!text(fn.name)) continue
+      pendingCalls.add(callId)
       input.push({
         type: 'function_call',
         call_id: callId,

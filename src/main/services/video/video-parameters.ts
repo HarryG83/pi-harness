@@ -176,5 +176,14 @@ export function validateVideoParameters(input: {
   if (protocol === 'stability' && mode === 't2v')
     errors.push('The Stability video API only animates a source image; text-to-video is unavailable.')
 
+  // A compatible relay encodes one size hint; sending both makes the relay
+  // choose (or drop one) silently, so the combination is refused up front.
+  if (
+    protocol === 'openai-videos' &&
+    input.values.resolution !== undefined &&
+    input.values.aspectRatio !== undefined
+  )
+    errors.push('resolution and aspectRatio cannot both be sent to openai-videos; send one of them or an explicit size')
+
   return errors
 }

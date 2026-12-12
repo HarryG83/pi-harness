@@ -386,7 +386,7 @@ export const koKR: MessageTree = {
     videoCustomJson: '사용자 지정 JSON 매핑',
     videoCustomJsonHint: '경로만 선언합니다(JS·자격 증명 불가). custom-json 선택 시 필수입니다.',
     openaiReference: '참조 이미지 전송 형식',
-    openaiReferenceHint: 'Sora는 파일 파트로 보내고, 중계 서버는 보통 JSON 문자열만 받습니다.',
+    openaiReferenceHint: '참조 이미지는 기본적으로 중계 서버가 받아들이는 JSON 문자열로 전송됩니다. multipart는 Sora 공식 API에 직접 연결할 때만 선택하세요.',
     openaiReference_multipart: 'multipart 파일 업로드(Sora)',
     openaiReference_json: 'JSON 문자열로 전송',
     openaiReferenceRelayHint: '이 모델은 Sora 계열이 아니므로 /v1/videos는 중계 서버 규칙일 뿐입니다. 중계가 multipart 참조 이미지를 거부하거나 무시할 수 있습니다.',

@@ -12,7 +12,6 @@ import WorkspaceSettingsSection from '@renderer/components/settings/WorkspaceSet
 import SessionCleanupSection from '@renderer/components/settings/SessionCleanupSection.vue'
 import PathsSettingsSection from '@renderer/components/settings/PathsSettingsSection.vue'
 import BackupSettingsSection from '@renderer/components/settings/BackupSettingsSection.vue'
-import UpdatesSettingsSection from '@renderer/components/settings/UpdatesSettingsSection.vue'
 import DeveloperSettingsSection from '@renderer/components/settings/DeveloperSettingsSection.vue'
 import AboutSettingsSection from '@renderer/components/settings/AboutSettingsSection.vue'
 import MarketSettingsSection from '@renderer/components/settings/MarketSettingsSection.vue'
@@ -37,7 +36,6 @@ const SETTINGS_SECTIONS_ALL = [
   'session-cleanup',
   'paths',
   'backup',
-  'updates',
   'about',
   'developer'
 ] as const
@@ -82,8 +80,6 @@ const sectionTitle = computed(() => {
       return t('settings.manualPaths')
     case 'backup':
       return t('settings.backup')
-    case 'updates':
-      return t('settings.updates')
     case 'about':
       return t('settings.about')
     case 'developer':
@@ -113,8 +109,6 @@ const sectionSubtitle = computed(() => {
       return t('settings.sectionPathsHint')
     case 'backup':
       return t('settings.sectionBackupHint')
-    case 'updates':
-      return t('settings.sectionUpdatesHint')
     case 'about':
       return t('settings.sectionAboutHint')
     case 'developer':
@@ -180,7 +174,6 @@ onMounted(() => {
           <SessionCleanupSection v-else-if="section === 'session-cleanup'" />
           <PathsSettingsSection v-else-if="section === 'paths'" />
           <BackupSettingsSection v-else-if="section === 'backup'" />
-          <UpdatesSettingsSection v-else-if="section === 'updates'" />
           <AboutSettingsSection v-else-if="section === 'about'" />
           <DeveloperSettingsSection v-else-if="section === 'developer'" />
         </div>

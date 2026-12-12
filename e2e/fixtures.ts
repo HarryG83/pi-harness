@@ -86,8 +86,8 @@ export const test = base.extend<Fixtures>({
     if (themePacks) installThemeFixtures(userData)
     if (christmasTheme) installChristmasThemeFixture(userData)
     if (petPacks) installPetFixtures(userData)
-    // Packaged builds schedule an update check during startup. Disable it before
-    // launch so a slow window cannot race the test's local network fixtures.
+    // Keep update preferences off so tests never download a release against
+    // their local network fixtures.
     const updates = path.join(userData, 'updates')
     fs.mkdirSync(updates)
     fs.writeFileSync(

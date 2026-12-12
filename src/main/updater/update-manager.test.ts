@@ -206,10 +206,7 @@ it('persists auto-check opt-out and rejects extra preference fields', async () =
   const { manager, options, fetcher } = await setup()
   await manager.preferences({ autoCheck: false, autoDownload: false })
   const reopened = new UpdateManager(options)
-  reopened.start(0)
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  reopened.stop()
-  expect(reopened.snapshot().preferences.autoCheck).toBe(false)
+  expect((await reopened.readState()).preferences.autoCheck).toBe(false)
   expect(fetcher).not.toHaveBeenCalled()
   await expect(
     manager.preferences({

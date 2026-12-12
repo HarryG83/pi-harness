@@ -60,6 +60,27 @@ test('media tabs put Prompt before Images and list every model family', async ({
   await page.getByRole('option', { name: 'Veo' }).click()
   await expect(limit).toHaveValue('1200')
 
+  // "No limit" is a per-model choice too: it disables the number box and the
+  // other models keep their own ceiling.
+  const noLimit = studio.getByTestId('prompt-studio-no-limit')
+  await expect(noLimit).toHaveAttribute('aria-pressed', 'false')
+  await noLimit.click()
+  await expect(noLimit).toHaveAttribute('aria-pressed', 'true')
+  await expect(limit).toHaveValue('')
+  await expect(limit).toBeDisabled()
+  await model.click()
+  await page.getByRole('option', { name: 'Midjourney' }).click()
+  await expect(limit).toHaveValue('2500')
+  await expect(limit).toBeEnabled()
+  await model.click()
+  await page.getByRole('option', { name: 'Veo' }).click()
+  await expect(limit).toHaveValue('')
+  await expect(limit).toBeDisabled()
+  await noLimit.click()
+  await expect(noLimit).toHaveAttribute('aria-pressed', 'false')
+  await expect(limit).toHaveValue('2500')
+  await expect(limit).toBeEnabled()
+
   await studio.getByTestId('prompt-studio-description').fill('一只猫在窗台上看雨')
   await expect(studio.getByTestId('prompt-studio-generate')).toBeEnabled()
   await studio.getByTestId('prompt-studio-generate').click()
@@ -184,8 +205,113 @@ test('writes the prompt with the LLM picked in the writer list', async ({ page, 
   }
 })
 
-test('attaches several reference images and refuses unsupported files', async ({ page }, testInfo) => {
-  const links = page.getByTestId('app-navigation-rail').locator('nav a')
+test('caches a saved prompt reference image under user data and reloads it', async ({
+  page,
+  piAgentDir,
+  testUserData
+}) => {
+  const server = http.createServer(async (request, response) => {
+    for await (const _chunk of request) {
+      /* the prompt payload is not inspected */
+    }
+    const text = JSON.stringify({
+      prompt: 'a cat on a windowsill watching the rain',
+      translation: '窗台上看雨的猫',
+      negative: '',
+      params: '',
+      note: ''
+    })
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    for (const choice of [
+      { delta: { role: 'assistant', content: text }, finish_reason: null },
+      { delta: {}, finish_reason: 'stop' }
+    ]) {
+      response.write(
+        `data: ${JSON.stringify({
+          id: 'prompt-writer',
+          object: 'chat.completion.chunk',
+          created: 1,
+          model: 'writer-a',
+          choices: [{ index: 0, ...choice }]
+        })}\n\n`
+      )
+    }
+    response.end('data: [DONE]\n\n')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+
+  try {
+    const { port } = server.address() as { port: number }
+    const modelEntry = {
+      id: 'writer-a',
+      name: 'Writer A',
+      input: ['text', 'image'],
+      reasoning: false,
+      contextWindow: 16_000,
+      maxTokens: 4_096
+    }
+    fs.writeFileSync(
+      path.join(piAgentDir, 'models.json'),
+      JSON.stringify({
+        providers: {
+          'studio-writer': {
+            api: 'openai-completions',
+            apiKey: 'local-fixture-placeholder',
+            baseUrl: `http://127.0.0.1:${port}/v1`,
+            models: [modelEntry]
+          }
+        }
+      })
+    )
+    fs.writeFileSync(
+      path.join(piAgentDir, 'settings.json'),
+      JSON.stringify({ defaultProvider: 'studio-writer', defaultModel: 'writer-a' })
+    )
+
+    const links = page.getByTestId('app-navigation-rail').locator('nav a')
+    await links.nth(1).click()
+    await page.getByTestId('media-tab-prompt').click()
+    const studio = page.getByTestId('prompt-studio')
+    await expect(studio).toBeVisible()
+
+    await studio.getByTestId('prompt-studio-image-input').setInputFiles(portrait)
+    await expect(studio.locator('figure img')).toHaveCount(1)
+    await studio.getByTestId('prompt-studio-description').fill('一只猫在窗台上看雨')
+    await studio.getByTestId('prompt-studio-generate').click()
+    await expect(studio.getByTestId('prompt-studio-field-prompt')).toContainText(
+      'a cat on a windowsill watching the rain'
+    )
+
+    // The image bytes are files under the app's user data, not in the saved list.
+    const cacheDirectory = path.join(testUserData, 'prompt-history-images')
+    await expect
+      .poll(() => {
+        if (!fs.existsSync(cacheDirectory)) return []
+        return fs.readdirSync(cacheDirectory).filter((name) => name.endsWith('.png'))
+      })
+      .toHaveLength(1)
+
+    // A reopened page loads the reference images back when the saved prompt is opened.
+    await page.reload()
+    const history = page.getByTestId('media-history-section')
+    const open = history.locator('.media-sidebar__history-open').first()
+    await expect(open).toContainText('一只猫在窗台上看雨')
+    await expect(studio.locator('figure img')).toHaveCount(0)
+    await open.click()
+    await expect(studio.locator('figure img')).toHaveCount(1)
+    await expect(studio.locator('figure img')).toHaveAttribute('src', /^data:image\/png;base64,/)
+
+    // Clearing the history drops the cached files too.
+    await history.getByTestId('media-history-clear').click()
+    await expect
+      .poll(() => fs.readdirSync(cacheDirectory).filter((name) => name.endsWith('.png')))
+      .toHaveLength(0)
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
+
+test('attaches several reference images and refuses unsupported files', async ({ page }, testInfo) => {  const links = page.getByTestId('app-navigation-rail').locator('nav a')
   await links.nth(1).click()
   await page.getByTestId('media-tab-prompt').click()
   const studio = page.getByTestId('prompt-studio')

@@ -394,7 +394,7 @@ export const frFR: MessageTree = {
     videoCustomJson: 'Mappage JSON personnalisé',
     videoCustomJsonHint: 'Uniquement des chemins, sans JS ni identifiants. Obligatoire pour custom-json.',
     openaiReference: 'Champ de l’image de référence',
-    openaiReferenceHint: 'Sora envoie l’image en partie de fichier ; les relais n’acceptent souvent qu’une chaîne JSON.',
+    openaiReferenceHint: 'L’image de référence est envoyée par défaut sous forme de chaîne JSON (acceptée par les relais) ; ne choisir multipart que pour l’API Sora officielle.',
     openaiReference_multipart: 'envoi multipart (Sora)',
     openaiReference_json: 'chaîne JSON dans le corps',
     openaiReferenceRelayHint: 'Ce modèle n’est pas un modèle Sora : /v1/videos n’est qu’une convention du relais. Un proxy peut refuser ou ignorer l’image multipart.',

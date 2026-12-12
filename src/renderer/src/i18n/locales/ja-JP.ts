@@ -387,7 +387,7 @@ export const jaJP: MessageTree = {
     videoCustomJson: 'カスタム JSON マッピング',
     videoCustomJsonHint: 'パスのみを記述します（JS・認証情報は不可）。custom-json を選ぶ場合は必須です。',
     openaiReference: '参照画像の送信形式',
-    openaiReferenceHint: 'Sora はファイルパートで送信します。中継サーバーは JSON 文字列のみ受け付けることが一般的です。',
+    openaiReferenceHint: '参照画像は既定で JSON 文字列として送信されます（中継サーバーが通常受け付けます）。multipart は Sora 公式 API に直接接続する場合のみ選択してください。',
     openaiReference_multipart: 'multipart ファイル送信（Sora）',
     openaiReference_json: 'JSON 文字列で送信',
     openaiReferenceRelayHint: 'このモデルは Sora 系ではないため、/v1/videos は中継サーバーの取り決めにすぎません。中継が multipart の参照画像を拒否・無視する場合があります。',

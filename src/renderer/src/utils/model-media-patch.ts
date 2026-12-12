@@ -20,7 +20,7 @@ export function toIpcModelMedia(
     timeoutMs: number | null
     /** Video prompt ceiling; `null` uses the default limit. */
     maxPromptLength: number | null
-    /** How `openai-videos` carries the reference image; `null` means multipart. */
+    /** How `openai-videos` carries the reference image; `null` means the adapter default `json`. */
     openaiReference: VideoModelMedia['openaiReference'] | null
     /** Accepted parameter values this model declares; `null` clears them. */
     constraints: VideoModelMedia['constraints'] | null

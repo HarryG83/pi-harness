@@ -1080,9 +1080,6 @@ export class ProviderService {
     if (cancellation?.aborted) throw imageCancelled()
     const gptImage = isGptImageModel(input.modelId)
     const size = input.size ?? (gptImage ? undefined : DEFAULT_COMPATIBLE_IMAGE_SIZE)
-    if (input.quality && !gptImage) {
-      throw new ValidationError('This image model uses its default quality')
-    }
     const configured = await this.get(input.providerKey)
     const accountToken =
       configured || !this.imageAccountToken
@@ -1132,17 +1129,18 @@ export class ProviderService {
     if (apiKey && provider.authHeader)
       setHeaderIfMissing(headers, 'Authorization', `Bearer ${apiKey}`)
 
+    const stepPlan = !gptImage && isStepPlanImageApi(root)
     let sourceBytes: Uint8Array<ArrayBuffer> | null = null
-    if (imageTool) {
-      setHeaderIfMissing(headers, 'Content-Type', 'application/json')
-    } else if (input.sourceImage) {
-      sourceBytes = decodeImageBase64(input.sourceImage.base64)
+    if (input.sourceImage) sourceBytes = decodeImageBase64(input.sourceImage.base64)
+    // Only the official StepFun edit API takes the image as a multipart file
+    // part; every other path (including relays) carries a JSON body.
+    const multipartEdit = !imageTool && input.sourceImage && stepPlan
+    if (multipartEdit) {
       removeHeader(headers, 'Content-Type')
     } else {
       setHeaderIfMissing(headers, 'Content-Type', 'application/json')
     }
 
-    const stepPlan = !gptImage && isStepPlanImageApi(root)
     const modelTimeout = (await this.readVideoModelConfig(input.providerKey, input.modelId))
       ?.timeoutMs
     const controller = new AbortController()
@@ -1151,19 +1149,26 @@ export class ProviderService {
       () => controller.abort(),
       resolveMediaTimeoutMs(modelTimeout, provider.timeout)
     )
+    let includeResponseFormat = true
     try {
       for (let attempt = 1; attempt <= IMAGE_REQUEST_MAX_ATTEMPTS; attempt += 1) {
         if (cancellation?.aborted) throw imageCancelled()
         const body = imageTool
           ? JSON.stringify(responsesImageBody(input))
           : input.sourceImage
-            ? createImageEditBody(input, sourceBytes!, gptImage, stepPlan)
+            ? createImageEditBody(input, sourceBytes!, gptImage, stepPlan, includeResponseFormat)
             : JSON.stringify({
                 model: input.modelId,
                 prompt: input.prompt,
                 ...(size ? { size } : {}),
-                ...(input.quality ? { quality: input.quality } : {}),
-                ...(gptImage ? {} : { response_format: 'b64_json' }),
+                ...(input.quality && input.quality !== 'auto'
+                  ? { quality: input.quality }
+                  : {}),
+                ...(gptImage
+                  ? {}
+                  : includeResponseFormat
+                    ? { response_format: 'b64_json' }
+                    : {}),
                 ...(stepPlan ? stepPlanImageDefaults() : {})
               })
         const response = await fetch(endpoint, {
@@ -1175,6 +1180,18 @@ export class ProviderService {
         const text = await response.text()
         if (!response.ok) {
           const detail = summarizeErrorBody(text)
+          // A model that rejects `response_format` still renders; retry once
+          // without the field instead of failing the request.
+          if (
+            attempt === 1 &&
+            includeResponseFormat &&
+            !imageTool &&
+            !gptImage &&
+            /response_format/i.test(text)
+          ) {
+            includeResponseFormat = false
+            continue
+          }
           if (
             attempt < IMAGE_REQUEST_MAX_ATTEMPTS &&
             isRetryableImageFailure(response.status, text)
@@ -1221,17 +1238,6 @@ export class ProviderService {
       if (cancellation?.aborted) throw imageCancelled()
       if ((error as Error).name === 'AbortError')
         throw new ValidationError('Image request timed out')
-      if (error instanceof NetworkError && !input.sourceImage) {
-        clearTimeout(timer)
-        const fallback = await this.invokeSvgImageFallback(
-          input,
-          provider,
-          apiKey,
-          CHAT_IMAGE_MODEL_IDS,
-          cancellation
-        )
-        if (fallback.result) return fallback.result
-      }
       if (error instanceof ValidationError || error instanceof NetworkError) throw error
       throw new ValidationError(
         `Image request failed: ${redactSecretText((error as Error).message)}`
@@ -1622,32 +1628,42 @@ function createImageEditBody(
     prompt: string
     size?: string
     quality?: string
-    sourceImage?: { mimeType: string; fileName: string }
+    sourceImage?: { mimeType: string; base64: string; fileName: string }
   },
   bytes: Uint8Array<ArrayBuffer>,
   gptImage: boolean,
-  stepPlan: boolean
-): FormData {
-  const form = new FormData()
-  form.set('model', input.modelId)
-  form.set('prompt', input.prompt)
-  form.set(
-    'image',
-    new Blob([bytes], { type: input.sourceImage!.mimeType }),
-    input.sourceImage!.fileName
-  )
-  if (gptImage) {
-    if (input.size) form.set('size', input.size)
-    if (input.quality) form.set('quality', input.quality)
-  } else {
-    form.set('response_format', 'b64_json')
-  }
+  stepPlan: boolean,
+  includeResponseFormat: boolean
+): string | FormData {
   if (stepPlan) {
+    // The official StepFun edit API takes the image as an uploaded file part.
+    const form = new FormData()
+    form.set('model', input.modelId)
+    form.set('prompt', input.prompt)
+    form.set(
+      'image',
+      new Blob([bytes], { type: input.sourceImage!.mimeType }),
+      input.sourceImage!.fileName
+    )
+    if (includeResponseFormat) form.set('response_format', 'b64_json')
     for (const [key, value] of Object.entries(stepPlanImageDefaults())) {
       form.set(key, String(value))
     }
+    return form
   }
-  return form
+  // Relays take the reference the same way the OpenAI JSON shape does: a data
+  // URL passes through the proxy instead of a multipart file part.
+  const body: Record<string, unknown> = {
+    model: input.modelId,
+    prompt: input.prompt,
+    images: [
+      { image_url: `data:${input.sourceImage!.mimeType};base64,${input.sourceImage!.base64}` }
+    ]
+  }
+  if (input.size) body.size = input.size
+  if (input.quality && input.quality !== 'auto') body.quality = input.quality
+  if (!gptImage && includeResponseFormat) body.response_format = 'b64_json'
+  return JSON.stringify(body)
 }
 
 function isStepPlanImageApi(root: string): boolean {

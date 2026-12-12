@@ -53,6 +53,7 @@ import { createMetadataStore } from './services/metadata-store'
 import { ProviderService } from './services/provider-service'
 import { VideoService } from './services/video/video-service'
 import { PromptStudioService } from './services/prompt-studio/prompt-studio-service'
+import { PromptHistoryImageCache } from './services/prompt-studio/prompt-history-images'
 import { VideoTaskStore } from './services/video/video-task-store'
 import { VideoTurnCache } from './services/video/video-turn-cache'
 import { ImageOutputService } from './services/media/image-output-service'
@@ -111,7 +112,7 @@ import { projectIdentityKey } from '@shared/workspace/project-identity'
 import { DEFAULT_TOOL_PRESET } from '@shared/workspace/tool-presets'
 import { assertPolicyToolAllowed } from './harness/policy/policy-tool-guard'
 import { EMPTY_CHECKPOINT_STORE } from './harness/checkpoint/checkpoint-service'
-import { onUpdateState, startAutomaticUpdates, stopAutomaticUpdates } from './updater'
+import { onUpdateState } from './updater'
 import { IPC_EVENT } from '@shared/ipc/channels'
 import { SkillRegistry } from './capabilities/skill-registry'
 import { CapabilityService } from './capabilities/capability-service'
@@ -453,6 +454,14 @@ async function bootstrap(): Promise<void> {
   const git = new GitService(access)
   const gitCommitMessages = new GitCommitMessageService(config)
   const promptStudio = new PromptStudioService(config)
+  // Reference images of saved prompts: files plus an index, both under user
+  // data, so opening a saved prompt can show the references again.
+  const promptHistoryImages = new PromptHistoryImageCache(
+    path.join(userData(), 'prompt-history-images')
+  )
+  await promptHistoryImages
+    .init()
+    .catch((error) => log.app.warn('prompt history image cache init failed:', error))
   const workspaceState = new WorkspaceService(
     access,
     workspaceStateStore,
@@ -912,6 +921,7 @@ async function bootstrap(): Promise<void> {
     imageOutput,
     mediaProjects,
     promptStudio,
+    promptHistoryImages,
     backup,
     skills,
     capabilities,
@@ -1001,7 +1011,6 @@ async function bootstrap(): Promise<void> {
       mainWindow.webContents.send(IPC_EVENT.updaterState, state)
     }
   })
-  startAutomaticUpdates()
 
   config.startWatcher(() => {
     broadcastConfigChanged(mainWindow)
@@ -1040,7 +1049,6 @@ async function bootstrap(): Promise<void> {
     unsubscribeTaskNotifier()
     appTray.destroy()
     screenMotion.stop()
-    stopAutomaticUpdates()
     seasonal.stop()
     unsubscribeUpdateState()
     config.stopWatcher()

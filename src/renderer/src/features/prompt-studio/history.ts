@@ -1,14 +1,20 @@
 /**
  * Prompt Studio history — every generated prompt, kept locally.
  *
- * Entries live in IndexedDB (not localStorage) and the reference images are
- * stored in a separate object store: listing the history must not pull
- * megabytes of base64 into memory, and a prompt is only restored (with its
- * images) when the user clicks it. Nothing leaves the machine and nothing is
- * written to Pi's config.
+ * Entries live in IndexedDB (not localStorage) and are listed without touching
+ * any image bytes. The reference images of an entry are files under the app's
+ * user-data directory (see `history-images.ts`); they are read back only when
+ * the user opens that prompt. Nothing leaves the machine and nothing is written
+ * to Pi's config.
  */
 
-import type { PromptStudioImage, PromptStudioResult } from '@shared/prompt-studio/types'
+import {
+  MAX_PROMPT_HISTORY,
+  type PromptStudioImage,
+  type PromptStudioResult
+} from '@shared/prompt-studio/types'
+
+export { MAX_PROMPT_HISTORY }
 
 export interface PromptHistoryEntry {
   id: string
@@ -24,9 +30,6 @@ interface PromptHistoryImages {
   entryId: string
   images: PromptStudioImage[]
 }
-
-/** Enough history to browse without letting the browser store grow forever. */
-export const MAX_PROMPT_HISTORY = 100
 
 const DB_NAME = 'pi-harness-prompt-history'
 const DB_VERSION = 2
@@ -90,20 +93,22 @@ export async function readPromptHistory(): Promise<PromptHistoryEntry[]> {
   return entries.filter(isEntry).sort((a, b) => b.createdAt - a.createdAt)
 }
 
-export function writePromptHistory(
-  entry: PromptHistoryEntry,
-  images: PromptStudioImage[]
-): Promise<unknown> {
+export function writePromptHistory(entry: PromptHistoryEntry): Promise<unknown> {
   return historyRequest('readwrite', (transaction) => {
     transaction.objectStore(ENTRIES).put(entry)
-    if (images.length)
-      transaction.objectStore(IMAGES).put({ entryId: entry.id, images } satisfies PromptHistoryImages)
-    else transaction.objectStore(IMAGES).delete(entry.id)
+    // The prompt is known to have no reference images of its own; anything left
+    // in the legacy store belongs to an older save of this id.
+    transaction.objectStore(IMAGES).delete(entry.id)
     return transaction.objectStore(ENTRIES).count()
   })
 }
 
-export async function readPromptHistoryImages(id: string): Promise<PromptStudioImage[]> {
+/**
+ * Images saved by an older build, which kept them in IndexedDB. Reading is kept
+ * so that opening one of those prompts still restores its references; the
+ * renderer then moves them into the user-data cache.
+ */
+export async function readLegacyPromptHistoryImages(id: string): Promise<PromptStudioImage[]> {
   const record = await historyRequest<PromptHistoryImages | undefined>('readonly', (transaction) =>
     transaction.objectStore(IMAGES).get(id)
   )

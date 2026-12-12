@@ -406,9 +406,10 @@ describe('VideoService', () => {
     expect(calls).toHaveLength(0)
   })
 
-  it('uploads the Sora 2 reference frame as a multipart input_reference part', async () => {
+  it('uploads the reference frame as a multipart input_reference part when the model says so', async () => {
     const { service, calls } = await harness({
       capabilities: { t2v: true, i2v: true },
+      media: { protocol: 'openai-videos', openaiReference: 'multipart' },
       respond: (url, method) => {
         if (method === 'POST' && url.endsWith('/videos'))
           return json({ id: 'video_1', status: 'queued' })
@@ -441,10 +442,10 @@ describe('VideoService', () => {
     expect((form.get('input_reference') as File).type).toBe('image/png')
   })
 
-  it('sends the reference frame as a JSON input_reference when the model says so', async () => {
+  it('defaults to a JSON input_reference for the reference frame', async () => {
     const { service, calls } = await harness({
       capabilities: { t2v: true, i2v: true },
-      media: { protocol: 'openai-videos', openaiReference: 'json' },
+      media: { protocol: 'openai-videos' },
       waitTimeoutMs: 5
     })
 
@@ -472,6 +473,34 @@ describe('VideoService', () => {
     })
   })
 
+  it('passes the size hint through to openai-videos exactly as sent', async () => {
+    const { service, calls } = await harness({ waitTimeoutMs: 5 })
+    await service.generate({ ...request, resolution: '720p' })
+    await service.generate({ ...request, aspectRatio: '16:9' })
+    await service.generate({ ...request, size: '1280x720' })
+    const submits = calls.filter((call) => call.method === 'POST')
+    expect(submits.map((call) => JSON.parse(call.body!).size)).toEqual([
+      '720p',
+      '16:9',
+      '1280x720'
+    ])
+  })
+
+  it('sends the seed as a number to openai-videos', async () => {
+    const { service, calls } = await harness({ waitTimeoutMs: 5 })
+    await service.generate({ ...request, seed: 7 })
+    const submit = calls.find((call) => call.method === 'POST')!
+    expect(JSON.parse(submit.body!).seed).toBe(7)
+  })
+
+  it('refuses resolution with aspectRatio for openai-videos before any network call', async () => {
+    const { service, calls } = await harness()
+    await expect(
+      service.generate({ ...request, resolution: '720p', aspectRatio: '16:9' })
+    ).rejects.toThrow(/cannot both be sent/)
+    expect(calls).toHaveLength(0)
+  })
+
   it('records the create request field names without the image or prompt bytes', async () => {
     const { service, store } = await harness({
       capabilities: { t2v: true, i2v: true },
@@ -483,7 +512,7 @@ describe('VideoService', () => {
       mode: 'i2v',
       sourceImage: { mimeType: 'image/png', base64: 'AAAB', fileName: 'frame.png' }
     })
-    expect(result.task.submit).toEqual({ form: 'multipart', fields: ['model', 'prompt', 'input_reference'] })
+    expect(result.task.submit).toEqual({ form: 'json', fields: ['model', 'prompt', 'input_reference'] })
 
     // The record is on disk: it may name the fields but must never hold the
     // prompt or the base64 image.

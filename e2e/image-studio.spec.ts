@@ -152,11 +152,15 @@ test('selects image models from all configured providers including hidden models
     await page.getByTestId('image-studio-generate').click()
     await expect(card).toHaveCount(2)
     expect(requests[1]?.url).toBe('/v1/images/edits')
-    expect(requests[1]?.contentType).toContain('multipart/form-data')
-    expect(requests[1]?.body).toContain('Add warmer light')
-    expect(requests[1]?.body).toMatch(/name="quality"\r\n\r\nhigh/)
-    expect(requests[1]?.body).not.toContain('name="size"')
-    expect(requests[1]?.body).not.toContain('response_format')
+    expect(requests[1]?.contentType).toContain('application/json')
+    const editBody = JSON.parse(requests[1]!.body)
+    expect(editBody.prompt).toBe('Add warmer light')
+    expect(editBody.quality).toBe('high')
+    expect(editBody.images).toEqual([
+      { image_url: expect.stringMatching(/^data:image\/png;base64,/) }
+    ])
+    expect(editBody.size).toBeUndefined()
+    expect(editBody.response_format).toBeUndefined()
 
     await page.reload()
     await expect(card).toHaveCount(2)

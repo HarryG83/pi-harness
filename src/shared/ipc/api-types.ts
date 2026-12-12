@@ -1174,6 +1174,20 @@ export interface PiSwitchAPI {
     adjust(
       input: import('../prompt-studio/types').PromptStudioAdjustInput
     ): Promise<import('../prompt-studio/types').PromptStudioResult>
+    /**
+     * Caches the reference images of a saved prompt under the app's user-data
+     * directory. Indexed by the history entry id; an empty list clears them.
+     */
+    saveHistoryImages(input: {
+      entryId: string
+      images: import('../prompt-studio/types').PromptStudioImage[]
+    }): Promise<void>
+    /** Reads a saved prompt's reference images back, in attachment order. */
+    readHistoryImages(input: {
+      entryId: string
+    }): Promise<import('../prompt-studio/types').PromptStudioImage[]>
+    /** Drops one saved prompt's cached images; no entry id drops all of them. */
+    removeHistoryImages(input: { entryId?: string }): Promise<void>
   }
   config: {
     read(): Promise<RawConfig>

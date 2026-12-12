@@ -246,4 +246,40 @@ describe('chat gateway', () => {
     expect(await response.text()).toBe('{"error":{"message":"bad key"}}')
     expect(other.calls).toHaveLength(1)
   })
+
+  it('drops a tool output whose call is not in the history', () => {
+    const payload = {
+      ...chatPayload(false),
+      messages: [
+        { role: 'user', content: 'Read a file' },
+        { role: 'tool', tool_call_id: 'call_orphan', content: 'file body' }
+      ]
+    }
+    expect(chatToResponses(payload).input).toEqual([
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Read a file' }] }
+    ])
+  })
+
+  it('drops a tool output whose call belongs to another message', () => {
+    const payload = {
+      ...chatPayload(false),
+      messages: [
+        { role: 'user', content: 'Read a file' },
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            { id: 'call_1', type: 'function', function: { name: 'read', arguments: '{}' } }
+          ]
+        },
+        { role: 'tool', tool_call_id: 'call_1', content: 'file body' },
+        { role: 'tool', tool_call_id: 'call_1', content: 'duplicate body' }
+      ]
+    }
+    expect(chatToResponses(payload).input).toEqual([
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Read a file' }] },
+      { type: 'function_call', call_id: 'call_1', name: 'read', arguments: '{}' },
+      { type: 'function_call_output', call_id: 'call_1', output: 'file body' }
+    ])
+  })
 })

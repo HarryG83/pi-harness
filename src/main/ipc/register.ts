@@ -7,6 +7,7 @@ import type { VideoTurnCache } from '../services/video/video-turn-cache'
 import type { ImageOutputService } from '../services/media/image-output-service'
 import type { MediaProjectService } from '../services/media/media-project-service'
 import type { PromptStudioService } from '../services/prompt-studio/prompt-studio-service'
+import type { PromptHistoryImageCache } from '../services/prompt-studio/prompt-history-images'
 import { registerProviderConnection } from './register-provider-connection'
 import { registerProviderGatewaySwitch } from './register-provider-gateway-switch'
 import { registerModelPreferences } from './register-model-preferences'
@@ -189,6 +190,8 @@ export interface Services {
   /** Media-only project folders; never merged with Home's imported projects. */
   mediaProjects: MediaProjectService
   promptStudio: PromptStudioService
+  /** Reference-image files of saved prompts, indexed under user data. */
+  promptHistoryImages: PromptHistoryImageCache
   backup: BackupService
   skills: SkillsService
   capabilities: CapabilityService
@@ -615,7 +618,7 @@ export function registerIpc(services: Services): void {
   registerImageRequests(ipcMain, wrap, providers)
   registerMediaOutputRequests(ipcMain, wrap, services.imageOutput, services.mediaProjects)
   registerVideoRequests(ipcMain, wrap, video, videoTurnImages)
-  registerPromptStudioRequests(ipcMain, wrap, services.promptStudio)
+  registerPromptStudioRequests(ipcMain, wrap, services.promptStudio, services.promptHistoryImages)
 
   // ---- config ----
   ipcMain.handle(IPC_INVOKE.configRead, () =>

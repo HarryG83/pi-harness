@@ -387,11 +387,91 @@ describe('ProviderService image models', () => {
       sourceImage: { mimeType: 'image/png', base64: 'iVBORw==', fileName: 'coast.png' }
     })
     expect(String(fetchMock.mock.calls[1]?.[0])).toBe('https://api.openai.com/v1/images/edits')
-    const fields = fetchMock.mock.calls[1]?.[1]?.body as FormData
-    expect(fields.get('size')).toBe('1024x1536')
-    expect(fields.get('quality')).toBe('high')
-    expect(fields.get('image')).toBeInstanceOf(Blob)
-    expect(fields.has('response_format')).toBe(false)
+    const editBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))
+    expect(editBody.size).toBe('1024x1536')
+    expect(editBody.quality).toBe('high')
+    expect(editBody.images).toEqual([{ image_url: 'data:image/png;base64,iVBORw==' }])
+    expect(editBody.response_format).toBeUndefined()
+  })
+
+  it('sends relay image edits as JSON with the reference as a data URL', async () => {
+    const fetchMock = vi.fn(
+      async (_input: string | URL | Request, _init?: RequestInit) =>
+        new Response(JSON.stringify({ data: [{ b64_json: 'iVBORw==' }] }), { status: 200 })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await imageService([], 'https://relay.test/v1').invokeImageModel({
+      providerKey: 'stepfun',
+      modelId: 'flux-1.1',
+      prompt: 'add clouds',
+      size: '1024x1024',
+      sourceImage: { mimeType: 'image/png', base64: 'iVBORw==', fileName: 'source.png' }
+    })
+
+    expect(String(fetchMock.mock.calls[0]![0])).toBe('https://relay.test/v1/images/edits')
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({
+      model: 'flux-1.1',
+      prompt: 'add clouds',
+      images: [{ image_url: 'data:image/png;base64,iVBORw==' }],
+      size: '1024x1024',
+      response_format: 'b64_json'
+    })
+  })
+
+  it('forwards a non-auto quality for any image model and omits auto', async () => {
+    const fetchMock = vi.fn(
+      async (_input: string | URL | Request, _init?: RequestInit) =>
+        new Response(JSON.stringify({ data: [{ b64_json: 'iVBORw==' }] }), { status: 200 })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const service = imageService([], 'https://relay.test/v1')
+
+    await service.invokeImageModel({
+      providerKey: 'stepfun',
+      modelId: 'flux-1.1',
+      prompt: 'dunes at noon',
+      quality: 'high'
+    })
+    await service.invokeImageModel({
+      providerKey: 'stepfun',
+      modelId: 'flux-1.1',
+      prompt: 'dunes at noon',
+      quality: 'auto'
+    })
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).quality).toBe('high')
+    expect(JSON.parse(String(fetchMock.mock.calls[1]![1]?.body)).quality).toBeUndefined()
+  })
+
+  it('retries once without response_format when the model rejects it', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { message: 'Unrecognized request argument supplied: response_format' }
+          }),
+          { status: 400 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: [{ b64_json: 'iVBORw==' }] }), { status: 200 })
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await imageService([], 'https://relay.test/v1').invokeImageModel({
+      providerKey: 'stepfun',
+      modelId: 'flux-1.1',
+      prompt: 'a lighthouse at dusk'
+    })
+
+    expect(result.mimeType).toBe('image/png')
+    const first = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))
+    expect(first.response_format).toBe('b64_json')
+    const second = JSON.parse(String(fetchMock.mock.calls[1]![1]?.body))
+    expect(second.response_format).toBeUndefined()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('sends a configured ChatGPT account image model through the OpenAI images API', async () => {
@@ -420,8 +500,7 @@ describe('ProviderService image models', () => {
     expect(headers.Authorization).toBe('Bearer account-token')
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
       model: 'gpt-image-2',
-      prompt: 'a red square',
-      quality: 'auto'
+      prompt: 'a red square'
     })
 
     service.useImageAccountToken(async () => null)
@@ -558,56 +637,24 @@ describe('ProviderService image models', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
-  it('falls back to a sanitized SVG from a configured Step reasoning model', async () => {
+  it('reports the engine failure instead of silently returning an SVG fallback', async () => {
     const overloaded = () =>
       new Response(JSON.stringify({ error: { message: 'The engine is currently overloaded' } }), {
         status: 503,
         headers: { 'Retry-After': '0' }
       })
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(overloaded())
-      .mockResolvedValueOnce(overloaded())
-      .mockResolvedValueOnce(overloaded())
-      .mockResolvedValueOnce(overloaded())
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  content:
-                    '<svg width="10" height="10"><rect width="10" height="10" fill="#123456"/></svg>'
-                }
-              }
-            ]
-          }),
-          { status: 200 }
-        )
-      )
+    const fetchMock = vi.fn().mockImplementation(async () => overloaded())
     vi.stubGlobal('fetch', fetchMock)
 
-    const result = await imageService(['step-5-preview', 'step-3.7-flash']).invokeImageModel({
-      providerKey: 'stepfun',
-      modelId: 'step-image-edit-2',
-      prompt: 'ink landscape',
-      size: '768x1360'
-    })
-
-    expect(result).toMatchObject({
-      mimeType: 'image/svg+xml',
-      fallbackModelId: 'step-5-preview',
-      fallbackKind: 'svg'
-    })
-    const svg = Buffer.from(result.base64, 'base64').toString('utf8')
-    expect(svg).toContain('width="1360"')
-    expect(svg).toContain('height="768"')
-    expect(String(fetchMock.mock.calls[4]![0])).toBe(
-      'https://api.stepfun.com/step_plan/v1/chat/completions'
-    )
-    expect(JSON.parse(String(fetchMock.mock.calls[4]![1]?.body))).toMatchObject({
-      model: 'step-5-preview'
-    })
+    await expect(
+      imageService(['step-5-preview', 'step-3.7-flash']).invokeImageModel({
+        providerKey: 'stepfun',
+        modelId: 'step-image-edit-2',
+        prompt: 'ink landscape',
+        size: '768x1360'
+      })
+    ).rejects.toMatchObject({ code: 'NETWORK_ERROR', recoverable: true })
+    expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
   it('renders a selected Step chat image model through that model', async () => {

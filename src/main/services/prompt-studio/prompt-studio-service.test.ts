@@ -90,6 +90,16 @@ describe('PromptStudioService', () => {
     })
     expect(calls[1]!.system).toContain('提示词正文硬上限：900 个字符')
     expect(calls[1]!.user).toContain('prompt 不能超过 900 个字符')
+
+    await service.generate({
+      modelSlug: 'flux',
+      description: '一只猫',
+      targetLanguage: 'zh-CN',
+      maxPromptLength: 0
+    })
+    expect(calls[2]!.system).not.toContain('提示词正文硬上限')
+    expect(calls[2]!.system).toContain('按规范允许的密度把画面写完整')
+    expect(calls[2]!.user).not.toContain('不能超过')
   })
 
   it('falls back to the generic rules for an unknown model', async () => {
@@ -147,6 +157,33 @@ describe('PromptStudioService', () => {
     expect(calls[0]!.images).toEqual(images)
     expect(calls[0]!.system).toContain('参考图')
     expect(buildPromptSystem(resolvePromptSpec('flux'), '简体中文')).not.toContain('### 参考图')
+  })
+
+  it('passes the chosen task through to the system prompt', async () => {
+    const { fn, calls } = completerOf([JSON.stringify(draft)])
+    const service = new PromptStudioService({ ...config, modelsPath: () => '' } as never, fn)
+    const images = [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' as const }]
+
+    await service.generate({
+      modelSlug: 'flux',
+      description: '把天空换成黄昏',
+      targetLanguage: 'zh-CN',
+      images,
+      task: 'edit'
+    })
+    expect(calls[0]!.system).toContain('工序：属性解耦')
+
+    await service.adjust({
+      modelSlug: 'flux',
+      description: '把天空换成黄昏',
+      targetLanguage: 'zh-CN',
+      result: draft,
+      instruction: '再暖一点',
+      images,
+      task: 'edit'
+    })
+    expect(calls[1]!.system).toContain('工序：属性解耦')
+    expect(calls[1]!.system).toContain('本轮是修改')
   })
 
   it('reports an empty answer instead of returning a blank prompt', async () => {
@@ -469,6 +506,9 @@ describe('buildPromptSystem', () => {
     const narrowed = buildPromptSystem(resolvePromptSpec('flux'), '简体中文', false, 1200)
     expect(narrowed).toContain('提示词正文硬上限：1200 个字符')
     expect(narrowed).not.toContain('提示词正文硬上限：2500 个字符')
+    const unlimited = buildPromptSystem(resolvePromptSpec('flux'), '简体中文', false, 0)
+    expect(unlimited).not.toContain('提示词正文硬上限')
+    expect(unlimited).toContain('按规范允许的密度把画面写完整')
     // Nothing may tell the writer to trim instead of completing.
     expect(system).not.toContain('必须补充的只补最小值')
     expect(system).not.toContain('不要硬加')
@@ -480,6 +520,61 @@ describe('buildPromptSystem', () => {
     // The answer budget has to fit a full prompt plus its translation.
     expect(PROMPT_MAX_TOKENS.plain).toBeGreaterThanOrEqual(4_000)
     expect(PROMPT_MAX_TOKENS.reasoning).toBeGreaterThanOrEqual(6_000)
+  })
+
+  it('walks still images through the description procedure', () => {
+    const system = buildPromptSystem(resolvePromptSpec('flux'), '简体中文')
+    expect(system).toContain('工序：先定画面，再逐区写满')
+    // The whole pass order is stated, not just the prose rules.
+    for (const pass of ['拆需求', '先做清单', '开场句', '走画面', '画内文字', '光线单独交代', '收尾一句']) {
+      expect(system, pass).toContain(pass)
+    }
+    // The frame is decided by the writer, not left to the caller.
+    expect(system).toContain('先给它一个位置')
+    expect(system).toContain('媒介名词不能省')
+    // Size is a parameter, never prompt text.
+    const start = system.indexOf('画幅决策')
+    expect(start).toBeGreaterThan(-1)
+    expect(system.slice(start, start + 80)).toContain('aspect_ratio')
+    expect(system).toContain('不要写进 prompt 正文')
+  })
+
+  it('switches to the edit procedure and drops the describe-only reference rule', () => {
+    const spec = resolvePromptSpec('flux')
+    // With no recorded ratio set the size block is the short one, so read the
+    // canvas rules from the edit block itself.
+    const generated = buildPromptSystem({ ...spec, aspectRatios: ['16:9'] }, '简体中文', true, 2500, 'edit')
+    expect(generated).toContain('工序：属性解耦')
+    // Both symmetric failure modes are named, not just one.
+    expect(generated).toContain('顺手改了没点名的东西')
+    expect(generated).toContain('改得太轻')
+    expect(generated).toContain('身份是最硬的不变量')
+    expect(generated).toContain('<image1>(<这张图是什么>)')
+    expect(generated).toContain('多图合成')
+    expect(generated).not.toContain('工序：先定画面')
+  })
+
+  it('keeps a video on the reference procedure instead of the still walk', () => {
+    const video = buildPromptSystem(resolvePromptSpec('runway'), '简体中文', true)
+    expect(video).toContain('工序：参考图是依据，不是编辑对象')
+    expect(video).not.toContain('工序：先定画面')
+    expect(video).not.toContain('工序：属性解耦')
+  })
+
+  it('does not invent an edit when no image is attached', () => {
+    const system = buildPromptSystem(resolvePromptSpec('flux'), '简体中文', false, 2500, 'edit')
+    expect(system).toContain('工序：没有可锚定的输入图')
+    expect(system).toContain('工序：先定画面')
+  })
+
+  it('closes the ratio set only where the spec records one', () => {
+    const veo = buildPromptSystem(resolvePromptSpec('veo'), '简体中文', true)
+    expect(veo).toContain('这个目标模型只接受这些比例：16:9 / 9:16')
+
+    // No recorded set: the writer leaves the ratio to the caller.
+    const sdxl = buildPromptSystem(resolvePromptSpec('sdxl'), '简体中文')
+    expect(sdxl).toContain('这个目标模型接受的比例没有记录在案')
+    expect(sdxl).not.toContain('这个目标模型只接受这些比例')
   })
 })
 

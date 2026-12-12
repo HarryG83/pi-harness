@@ -381,7 +381,7 @@ export const zhCN: MessageTree = {
     videoCustomJson: '自定义 JSON 映射',
     videoCustomJsonHint: '只允许路径声明，不含 JS 与密钥。选择 custom-json 时必须填写。',
     openaiReference: '参考图提交形态',
-    openaiReferenceHint: 'Sora 官方以文件分片上传参考图；中转站通常只接受 JSON 里的字符串。',
+    openaiReferenceHint: '参考图默认以 JSON 字符串发送（中转站通常接受）；仅直连 Sora 官方 API 时选 multipart 文件上传。',
     openaiReference_multipart: 'multipart 文件上传（Sora）',
     openaiReference_json: 'JSON 字符串写入请求体',
     openaiReferenceRelayHint: '该模型不是 Sora 系列，/v1/videos 只是中转站约定。中转可能拒绝或忽略 multipart 参考图；中转提供厂商协议时请改选厂商协议。',

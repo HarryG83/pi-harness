@@ -17,6 +17,10 @@ describe('resolvePromptStudioPromptLimit', () => {
     expect(resolvePromptStudioPromptLimit(-5)).toBe(2500)
   })
 
+  it('treats the explicit zero override as "no limit"', () => {
+    expect(resolvePromptStudioPromptLimit(0)).toBeNull()
+  })
+
   it('keeps a valid override inside the supported range', () => {
     expect(resolvePromptStudioPromptLimit(1_200)).toBe(1_200)
     expect(resolvePromptStudioPromptLimit(1)).toBe(MIN_PROMPT_STUDIO_PROMPT_LIMIT)
@@ -27,6 +31,7 @@ describe('resolvePromptStudioPromptLimit', () => {
 describe('isValidPromptStudioPromptLimit', () => {
   it('accepts only whole numbers in range', () => {
     expect(isValidPromptStudioPromptLimit(2500)).toBe(true)
+    expect(isValidPromptStudioPromptLimit(0)).toBe(true)
     expect(isValidPromptStudioPromptLimit(99)).toBe(false)
     expect(isValidPromptStudioPromptLimit(8_001)).toBe(false)
     expect(isValidPromptStudioPromptLimit(2500.5)).toBe(false)

@@ -53,7 +53,7 @@ export function writePromptLimits(
   }
 }
 
-/** The ceiling used for one target model: its override, else 2500. */
-export function promptLimitForModel(limits: PromptLimitOverrides, slug: string): number {
+/** The ceiling used for one target model: its override, else 2500; `null` = no limit. */
+export function promptLimitForModel(limits: PromptLimitOverrides, slug: string): number | null {
   return resolvePromptStudioPromptLimit(limits[slug])
 }

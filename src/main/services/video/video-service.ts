@@ -459,10 +459,18 @@ export class VideoService {
           })
         : null
       if (outcome?.resultUrl)
-        return this.download(record, route, cancellation, {
-          url: outcome.resultUrl,
-          requiresAuth: outcome.resultRequiresAuth
-        })
+        return this.download(
+          record,
+          route,
+          cancellation,
+          {
+            url: outcome.resultUrl,
+            requiresAuth: outcome.resultRequiresAuth
+          },
+          outcome.fallbackResultUrl
+            ? { url: outcome.fallbackResultUrl, requiresAuth: false }
+            : undefined
+        )
       return this.options.store.update(record.operationId, {
         status: 'download_pending',
         failedStage: 'download',
@@ -515,10 +523,18 @@ export class VideoService {
           nextAction: outcome.resultUrl ? 'retry_download' : 'query_video_task'
         })
         if (!outcome.resultUrl) return pending
-        return this.download(pending, route, cancellation, {
-          url: outcome.resultUrl,
-          requiresAuth: outcome.resultRequiresAuth
-        })
+        return this.download(
+          pending,
+          route,
+          cancellation,
+          {
+            url: outcome.resultUrl,
+            requiresAuth: outcome.resultRequiresAuth
+          },
+          outcome.fallbackResultUrl
+            ? { url: outcome.fallbackResultUrl, requiresAuth: false }
+            : undefined
+        )
       }
 
       if (status === 'failed' || status === 'cancelled') {
@@ -563,12 +579,13 @@ export class VideoService {
     record: VideoTaskRecord,
     route: VideoRoute,
     cancellation: AbortSignal | undefined,
-    result: { url: string; requiresAuth: boolean }
+    result: { url: string; requiresAuth: boolean },
+    fallback?: { url: string; requiresAuth: boolean }
   ): Promise<VideoTaskRecord> {
-    try {
-      const bytes = await this.fetchBytes(
-        result.url,
-        result.requiresAuth
+    const fetchResult = (candidate: { url: string; requiresAuth: boolean }) =>
+      this.fetchBytes(
+        candidate.url,
+        candidate.requiresAuth
           ? {
               ...route.headers,
               ...authHeader(route),
@@ -579,6 +596,35 @@ export class VideoService {
           : {},
         cancellation
       )
+    let bytes: Buffer
+    try {
+      bytes = await fetchResult(result)
+    } catch (primaryFailure) {
+      // The primary endpoint (e.g. the relay's own /content) may be absent or
+      // down; the poll payload's URL is the last resort before giving up.
+      if (fallback) {
+        try {
+          bytes = await fetchResult(fallback)
+        } catch (fallbackFailure) {
+          return this.options.store.update(record.operationId, {
+            status: 'download_pending',
+            failedStage: 'download',
+            error: sanitizeError(fallbackFailure),
+            message: 'The video is generated but was not saved. Retry the download; do not regenerate.',
+            nextAction: 'retry_download'
+          })
+        }
+      } else {
+        return this.options.store.update(record.operationId, {
+          status: 'download_pending',
+          failedStage: 'download',
+          error: sanitizeError(primaryFailure),
+          message: 'The video is generated but was not saved. Retry the download; do not regenerate.',
+          nextAction: 'retry_download'
+        })
+      }
+    }
+    try {
       const destination = await this.saveArtifact(record.operationId, bytes, record.target)
       return this.options.store.update(record.operationId, {
         status: 'completed',

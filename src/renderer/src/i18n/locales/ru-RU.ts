@@ -394,7 +394,7 @@ export const ruRU: MessageTree = {
     videoCustomJson: 'Собственное JSON-сопоставление',
     videoCustomJsonHint: 'Только пути, без JS и секретов. Обязательно для custom-json.',
     openaiReference: 'Поле референсного изображения',
-    openaiReferenceHint: 'Sora загружает изображение файловой частью; релеи обычно принимают только строку JSON.',
+    openaiReferenceHint: 'Опорное изображение по умолчанию отправляется строкой JSON (её принимают релеи); multipart выбирайте только для официального API Sora.',
     openaiReference_multipart: 'multipart-загрузка файла (Sora)',
     openaiReference_json: 'строка JSON в теле запроса',
     openaiReferenceRelayHint: 'Это не модель Sora, /v1/videos — лишь соглашение вашего релея. Прокси может отклонить или проигнорировать multipart-изображение.',

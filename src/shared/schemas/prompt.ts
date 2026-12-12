@@ -6,7 +6,12 @@ import {
   MAX_PROMPT_STUDIO_PROMPT_LIMIT,
   MIN_PROMPT_STUDIO_PROMPT_LIMIT
 } from '../prompt-studio/limits'
-import { MAX_PROMPT_STUDIO_IMAGES, PROMPT_STUDIO_IMAGE_MIME_TYPES } from '../prompt-studio/types'
+import {
+  MAX_PROMPT_STUDIO_IMAGES,
+  PROMPT_HISTORY_ENTRY_ID_PATTERN,
+  PROMPT_STUDIO_IMAGE_MIME_TYPES,
+  PROMPT_STUDIO_TASKS
+} from '../prompt-studio/types'
 import { isBase64ImageWithinLimits } from '../workspace/image-attachments'
 
 const MAX_DESCRIPTION = 4_000
@@ -53,12 +58,12 @@ const draftSchema = z.strictObject({
   reply: z.string().max(MAX_INSTRUCTION)
 })
 
-/** Per-target-model prompt ceiling; omitted falls back to the 2500 default. */
+/** Per-target-model prompt ceiling; 0 means no limit, omitted means 2500. */
 const maxPromptLengthSchema = z
-  .number()
-  .int()
-  .min(MIN_PROMPT_STUDIO_PROMPT_LIMIT)
-  .max(MAX_PROMPT_STUDIO_PROMPT_LIMIT)
+  .union([
+    z.literal(0),
+    z.number().int().min(MIN_PROMPT_STUDIO_PROMPT_LIMIT).max(MAX_PROMPT_STUDIO_PROMPT_LIMIT)
+  ])
   .optional()
 
 const historySchema = z
@@ -70,13 +75,17 @@ const historySchema = z
   )
   .max(MAX_HISTORY)
 
+/** Working procedure for the writer model; omitted derives it from the spec kind. */
+const taskSchema = z.enum(PROMPT_STUDIO_TASKS).optional()
+
 export const promptStudioGenerateSchema = z.strictObject({
   modelSlug: modelSlugSchema,
   description: z.string().trim().min(1).max(MAX_DESCRIPTION),
   targetLanguage: appLocaleSchema,
   images: imagesSchema.optional(),
   writer: writerSchema.optional(),
-  maxPromptLength: maxPromptLengthSchema
+  maxPromptLength: maxPromptLengthSchema,
+  task: taskSchema
 })
 
 export const promptStudioAdjustSchema = z.strictObject({
@@ -88,8 +97,29 @@ export const promptStudioAdjustSchema = z.strictObject({
   history: historySchema.optional(),
   images: imagesSchema.optional(),
   writer: writerSchema.optional(),
-  maxPromptLength: maxPromptLengthSchema
+  maxPromptLength: maxPromptLengthSchema,
+  task: taskSchema
 })
 
 export type PromptStudioGeneratePayload = z.infer<typeof promptStudioGenerateSchema>
 export type PromptStudioAdjustPayload = z.infer<typeof promptStudioAdjustSchema>
+
+/**
+ * Cached reference images of one saved prompt. The entry id is the only handle:
+ * it is a UUID and therefore also the file-name key of the cache.
+ */
+const historyEntryIdSchema = z.string().regex(PROMPT_HISTORY_ENTRY_ID_PATTERN)
+
+export const promptHistoryImagesSaveSchema = z.strictObject({
+  entryId: historyEntryIdSchema,
+  images: imagesSchema
+})
+
+export const promptHistoryImagesEntrySchema = z.strictObject({
+  entryId: historyEntryIdSchema
+})
+
+/** No entry id means the whole history: every cached set is dropped. */
+export const promptHistoryImagesRemoveSchema = z.strictObject({
+  entryId: historyEntryIdSchema.optional()
+})

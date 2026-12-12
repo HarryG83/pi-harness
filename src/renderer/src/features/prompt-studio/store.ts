@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import { PROMPT_STUDIO_SPECS } from '@shared/prompt-studio/specs'
-import { isValidPromptStudioPromptLimit } from '@shared/prompt-studio/limits'
+import type { PromptStudioTask } from '@shared/prompt-studio/types'
+import {
+  NO_PROMPT_STUDIO_PROMPT_LIMIT,
+  isValidPromptStudioPromptLimit
+} from '@shared/prompt-studio/limits'
 import {
   MAX_PROMPT_STUDIO_IMAGES,
   type PromptStudioImage,
@@ -23,11 +27,16 @@ import {
   clearPromptHistory,
   prunePromptHistory,
   readPromptHistory,
-  readPromptHistoryImages,
   removePromptHistory,
   writePromptHistory,
   type PromptHistoryEntry
 } from './history'
+import {
+  clearPromptHistoryImages,
+  readPromptHistoryImages,
+  removePromptHistoryImages,
+  savePromptHistoryImages
+} from './history-images'
 
 const MAX_HISTORY = 12
 
@@ -46,6 +55,11 @@ export interface PromptWriterModel {
  */
 export const usePromptStudio = defineStore('prompt-studio', () => {
   const modelSlug = ref(PROMPT_STUDIO_SPECS[0]!.slug)
+  /**
+   * What the prompt is for. Empty means "follow the spec kind": still images
+   * default to a fresh frame, videos to a frame built from the references.
+   */
+  const task = ref<PromptStudioTask | ''>('')
   /** Per-target-model prompt ceilings; a missing key means the default 2500. */
   const promptLimits = ref<PromptLimitOverrides>(readPromptLimits())
   /** The ceiling applied to the currently selected target model. */
@@ -145,7 +159,9 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
     }
     activeHistoryId.value = entry.id
     try {
-      await writePromptHistory(entry, [...images.value])
+      await writePromptHistory(entry)
+      // The image bytes live under user data, never in the saved list.
+      await savePromptHistoryImages(entry.id, [...images.value]).catch(() => undefined)
       historyEntries.value = [
         entry,
         ...historyEntries.value.filter((item) => item.id !== entry.id)
@@ -174,6 +190,7 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
     historyEntries.value = historyEntries.value.filter((entry) => entry.id !== id)
     if (activeHistoryId.value === id) activeHistoryId.value = ''
     await removePromptHistory(id).catch(() => undefined)
+    await removePromptHistoryImages(id).catch(() => undefined)
   }
 
   /** Clears the saved prompts listed in the media sidebar; the draft stays. */
@@ -181,6 +198,7 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
     historyEntries.value = []
     activeHistoryId.value = ''
     await clearPromptHistory().catch(() => undefined)
+    await clearPromptHistoryImages().catch(() => undefined)
   }
 
   function locale(): AppLocale {
@@ -248,7 +266,8 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
           modelSlug: modelSlug.value,
           description: text,
           targetLanguage: locale(),
-          maxPromptLength: modelPromptLimit.value,
+          maxPromptLength: modelPromptLimit.value ?? NO_PROMPT_STUDIO_PROMPT_LIMIT,
+          ...(task.value ? { task: task.value } : {}),
           ...(images.value.length ? { images: images.value } : {}),
           ...(writer ? { writer } : {})
         })
@@ -277,7 +296,7 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
           modelSlug: modelSlug.value,
           description: description.value.trim(),
           targetLanguage: locale(),
-          maxPromptLength: modelPromptLimit.value,
+          maxPromptLength: modelPromptLimit.value ?? NO_PROMPT_STUDIO_PROMPT_LIMIT,
           result: {
             prompt: current.prompt,
             translation: current.translation,
@@ -288,6 +307,7 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
           },
           instruction: text,
           history: history.value.slice(-MAX_HISTORY),
+          ...(task.value ? { task: task.value } : {}),
           ...(images.value.length ? { images: images.value } : {}),
           ...(writer ? { writer } : {})
         })
@@ -309,6 +329,7 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
 
   return {
     modelSlug,
+    task,
     promptLimits,
     modelPromptLimit,
     setPromptLimit,

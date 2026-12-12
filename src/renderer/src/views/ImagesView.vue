@@ -16,7 +16,6 @@ import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import {
   IMAGE_QUALITIES,
-  isGptImageModel,
   isImageGenerationModel,
   isImageStudioModel
 } from '@shared/models/image-model'
@@ -133,7 +132,7 @@ const modelMenu = computed(() =>
 const selectedModel = computed(() =>
   modelOptions.value.find((model) => model.value === studio.model)
 )
-const supportsQuality = computed(() => isGptImageModel(selectedModel.value?.modelId ?? ''))
+const supportsQuality = computed(() => !!selectedModel.value)
 const qualityLabel = computed(() =>
   t(`imageStudio.qualities.${supportsQuality.value ? studio.quality : 'auto'}`)
 )

@@ -83,5 +83,3 @@ export const updatePreferences = (value: UpdatePreferences) => service().prefere
 export const installUpdate = () => service().install()
 export const applyUpdate = () => service().applyInteractive()
 export const openReleasePage = () => shell.openExternal(LATEST_RELEASE_URL)
-export const startAutomaticUpdates = (delay = 10_000) => service().start(delay)
-export const stopAutomaticUpdates = () => manager?.stop()

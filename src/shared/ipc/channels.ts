@@ -184,6 +184,10 @@ export const IPC_INVOKE = {
   // prompt studio (one paid chat completion per request)
   promptStudioGenerate: invoke('prompt-studio:generate'),
   promptStudioAdjust: invoke('prompt-studio:adjust'),
+  /** Reference images of saved prompts, cached as files under user data. */
+  promptStudioSaveHistoryImages: invoke('prompt-studio:save-history-images'),
+  promptStudioReadHistoryImages: invoke('prompt-studio:read-history-images'),
+  promptStudioRemoveHistoryImages: invoke('prompt-studio:remove-history-images'),
 
   // config (Pi native config service)
   configRead: invoke('config:read'),

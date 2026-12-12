@@ -276,7 +276,10 @@ const api: PiSwitchAPI = {
   },
   promptStudio: {
     generate: (input) => invoke(IPC_INVOKE.promptStudioGenerate, input),
-    adjust: (input) => invoke(IPC_INVOKE.promptStudioAdjust, input)
+    adjust: (input) => invoke(IPC_INVOKE.promptStudioAdjust, input),
+    saveHistoryImages: (input) => invoke(IPC_INVOKE.promptStudioSaveHistoryImages, input),
+    readHistoryImages: (input) => invoke(IPC_INVOKE.promptStudioReadHistoryImages, input),
+    removeHistoryImages: (input) => invoke(IPC_INVOKE.promptStudioRemoveHistoryImages, input)
   },
   config: {
     read: () => invoke(IPC_INVOKE.configRead),

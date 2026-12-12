@@ -96,6 +96,29 @@ describe('validateVideoParameters', () => {
     ])
   })
 
+  it('refuses a combined resolution and aspectRatio on openai-videos', () => {
+    expect(
+      validateVideoParameters({
+        protocol: 'openai-videos',
+        mode: 't2v',
+        capabilities,
+        values: { resolution: '720p', aspectRatio: '16:9' }
+      })
+    ).toEqual([
+      'resolution and aspectRatio cannot both be sent to openai-videos; send one of them or an explicit size'
+    ])
+    // The vendor protocols map both fields independently, so the same
+    // combination stays valid there.
+    expect(
+      validateVideoParameters({
+        protocol: 'dashscope',
+        mode: 't2v',
+        capabilities,
+        values: { resolution: '720p', aspectRatio: '16:9' }
+      })
+    ).toEqual([])
+  })
+
   it('checks the values a model declares instead of a shared range', () => {
     expect(
       validateVideoParameters({
@@ -133,7 +156,7 @@ describe('validateVideoParameters', () => {
     }
     expect(
       validateVideoParameters({
-        protocol: 'openai-videos',
+        protocol: 'dashscope',
         mode: 't2v',
         capabilities: { t2v: true, i2v: false },
         values: { aspectRatio: '21:9', resolution: '1080p' },
@@ -145,7 +168,7 @@ describe('validateVideoParameters', () => {
     ])
     expect(
       validateVideoParameters({
-        protocol: 'openai-videos',
+        protocol: 'dashscope',
         mode: 't2v',
         capabilities: { t2v: true, i2v: false },
         values: { aspectRatio: '9:16', resolution: '480P' },

@@ -16,6 +16,7 @@ import { APP_LANGUAGE_LABELS, type AppLocale } from '@shared/constants/language'
 import { resolveModelInput } from '@shared/constants/provider-presets'
 import { getSupportedThinkingLevels } from '@shared/thinking/levels'
 import { resolvePromptSpec, PROMPT_SPEC_VERIFICATION_LABELS } from '@shared/prompt-studio/specs'
+import { buildProcedure, resolvePromptTask } from '@shared/prompt-studio/procedures'
 import {
   DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT,
   resolvePromptStudioPromptLimit
@@ -27,6 +28,7 @@ import type {
   PromptStudioGenerateInput,
   PromptStudioImage,
   PromptStudioResult,
+  PromptStudioTask,
   PromptStudioWriterModel
 } from '@shared/prompt-studio/types'
 import type { PiConfigService } from '../../pi/config-service'
@@ -71,9 +73,10 @@ export class PromptStudioService {
     const target = targetLanguage(input.targetLanguage)
     const images = input.images ?? []
     const promptLimit = resolvePromptStudioPromptLimit(input.maxPromptLength)
+    const limitNote = promptLimit === null ? '' : `，prompt 不能超过 ${promptLimit} 个字符`
     const completion = await this.complete({
-      system: buildPromptSystem(spec, target, images.length > 0, promptLimit),
-      user: `【需求】\n${input.description.trim()}\n\n按上面的规范把画面写完整（不要压缩成摘要），prompt 不能超过 ${promptLimit} 个字符，只输出 JSON。`,
+      system: buildPromptSystem(spec, target, images.length > 0, input.maxPromptLength, input.task),
+      user: `【需求】\n${input.description.trim()}\n\n按上面的规范把画面写完整（不要压缩成摘要）${limitNote}，只输出 JSON。`,
       images,
       ...(input.writer ? { model: input.writer } : {})
     })
@@ -86,9 +89,10 @@ export class PromptStudioService {
     const target = targetLanguage(input.targetLanguage)
     const images = input.images ?? []
     const promptLimit = resolvePromptStudioPromptLimit(input.maxPromptLength)
+    const limitNote = promptLimit === null ? '' : `\n\nprompt 不能超过 ${promptLimit} 个字符。`
     const completion = await this.complete({
-      system: `${buildPromptSystem(spec, target, images.length > 0, promptLimit)}${ADJUST_RULES}`,
-      user: `${buildAdjustUser(input)}\n\nprompt 不能超过 ${promptLimit} 个字符。`,
+      system: `${buildPromptSystem(spec, target, images.length > 0, input.maxPromptLength, input.task)}${ADJUST_RULES}`,
+      user: `${buildAdjustUser(input)}${limitNote}`,
       images,
       ...(input.writer ? { model: input.writer } : {})
     })
@@ -112,9 +116,11 @@ export function buildPromptSystem(
   spec: PromptModelSpec,
   languageLabel: string,
   hasImages = false,
-  maxPromptLength = DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT
+  maxPromptLength = DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT,
+  requestedTask?: PromptStudioTask
 ): string {
   const promptLimit = resolvePromptStudioPromptLimit(maxPromptLength)
+  const task = resolvePromptTask(spec.kind, requestedTask)
   return [
     '你是一名提示词工程师。用户会给你一段中文或英文的画面描述，你要按目标模型的原生语法写出一条可以直接粘贴使用的提示词。',
     '',
@@ -128,8 +134,14 @@ export function buildPromptSystem(
     '',
     '扩写要求（默认是补全，不是缩写）：',
     '- 用户只给一两句话时，画面里缺的部分由你按规范定下来：背景、光线、构图、材质、配色都要落到具体。留白等于把控制权交回去。',
-    `- 提示词正文硬上限：${promptLimit} 个字符（只算 prompt，含空格和标点；translation、params、note 不计入）。这是硬性约束，超过上限的结果不可用：输出前自己数一遍 prompt 的字符数，写到接近上限就停，绝不能超；估算会超就优先删空泛形容词，保留具体信息。`,
-    '- 目标密度：在上面的字符上限内写到接近上限——图片提示词通常是一段约 20 句的完整描述，不要为了凑字数越过上限；视频按该模型的分层公式把每一层写满。用户没提到的东西按规范补全，不要只补最小值。',
+    ...(promptLimit === null
+      ? [
+          '- 目标密度：按规范允许的密度把画面写完整——图片提示词通常是一段约 20 句的完整描述，不要只给摘要或要点；视频按该模型的分层公式把每一层写满。用户没提到的东西按规范补全，不要只补最小值。'
+        ]
+      : [
+          `- 提示词正文硬上限：${promptLimit} 个字符（只算 prompt，含空格和标点；translation、params、note 不计入）。这是硬性约束，超过上限的结果不可用：输出前自己数一遍 prompt 的字符数，写到接近上限就停，绝不能超；估算会超就优先删空泛形容词，保留具体信息。`,
+          '- 目标密度：在上面的字符上限内写到接近上限——图片提示词通常是一段约 20 句的完整描述，不要为了凑字数越过上限；视频按该模型的分层公式把每一层写满。用户没提到的东西按规范补全，不要只补最小值。'
+        ]),
     '- 只有规范给了硬上限（如 wan 800 字符、kolors 256 token、hailuo 2000 字符、recraft 1000 字符、ideogram 3.0 约 150 词）时才压缩，并且优先删空泛形容词，保留具体信息。',
     '- 枚举，不要概括：不写「若干装饰」「各种元素」，写清每样东西是什么、有几个。',
     '- 抽象形容词换具体名词：「漂亮」-> 白色蕾丝、柔和侧光的浅景深；「8K 超清」-> 光线方向、材质、景深。',
@@ -155,6 +167,12 @@ export function buildPromptSystem(
     ...(spec.unverified.length
       ? ['### 规范未确认的部分（不要当成规则）', ...spec.unverified.map((item) => `- ${item}`)]
       : []),
+    '',
+    buildProcedure({
+      task,
+      imageCount: hasImages ? 1 : 0,
+      supportedRatios: spec.aspectRatios ?? []
+    }),
     ...(hasImages ? ['', REFERENCE_IMAGE_RULES] : [])
   ].join('\n')
 }
@@ -162,6 +180,7 @@ export function buildPromptSystem(
 /**
  * Reference images are input, not something to edit: the prompt still has to
  * describe the finished result, so the model is told not to write edit commands.
+ * The edit procedure above overrides this by giving each image a role.
  */
 const REFERENCE_IMAGE_RULES = [
   '### 参考图',
@@ -175,6 +194,7 @@ const ADJUST_RULES = [
   '- 输出更新后的完整结果（字段与上面一模一样的 JSON），不要只给差异；没被要求改的部分原样保留。',
   '- 保留原有细节的密度：不要为了省字数删掉没被点名的描写，修改后长度应与原来相当或更长。',
   '- 但提示词正文仍须遵守上面的字符上限；两者冲突时先满足上限。',
+  '- 沿用上一轮的工序和画幅决策：这一轮只是在此基础上改动，不要换一套写法重来。',
   '- 额外增加一个字段 reply，用一句中文说清这次改了什么；如果用户只是在提问，就在 reply 里直接回答。',
   '- 只在被点名的地方改动，其余部分不要顺手重写。'
 ].join('\n')

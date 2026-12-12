@@ -9,6 +9,8 @@
 
 /** Every target model starts here; the user may override it per model. */
 export const DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT = 2500
+/** Stored override meaning "write as long as the model allows". */
+export const NO_PROMPT_STUDIO_PROMPT_LIMIT = 0
 export const MIN_PROMPT_STUDIO_PROMPT_LIMIT = 100
 /** Matches the prompt field ceiling the IPC schema accepts. */
 export const MAX_PROMPT_STUDIO_PROMPT_LIMIT = 8_000
@@ -18,8 +20,12 @@ export function promptCharacterLength(text: string): number {
   return Array.from(text).length
 }
 
-/** An unusable or missing override falls back to the default. */
-export function resolvePromptStudioPromptLimit(override?: number | null): number {
+/**
+ * An unusable or missing override falls back to the default; the explicit
+ * "no limit" sentinel resolves to `null`.
+ */
+export function resolvePromptStudioPromptLimit(override?: number | null): number | null {
+  if (override === NO_PROMPT_STUDIO_PROMPT_LIMIT) return null
   if (typeof override === 'number' && Number.isFinite(override) && override > 0)
     return Math.min(
       Math.max(Math.round(override), MIN_PROMPT_STUDIO_PROMPT_LIMIT),
@@ -28,12 +34,15 @@ export function resolvePromptStudioPromptLimit(override?: number | null): number
   return DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT
 }
 
-/** Only stored values in range survive; a bad draft never becomes a limit. */
+/**
+ * Only stored values in range survive; the "no limit" sentinel is valid and
+ * anything else is a bad draft, never a limit.
+ */
 export function isValidPromptStudioPromptLimit(value: unknown): value is number {
   return (
     typeof value === 'number' &&
     Number.isInteger(value) &&
-    value >= MIN_PROMPT_STUDIO_PROMPT_LIMIT &&
-    value <= MAX_PROMPT_STUDIO_PROMPT_LIMIT
+    (value === NO_PROMPT_STUDIO_PROMPT_LIMIT ||
+      (value >= MIN_PROMPT_STUDIO_PROMPT_LIMIT && value <= MAX_PROMPT_STUDIO_PROMPT_LIMIT))
   )
 }

@@ -7,6 +7,7 @@ import {
   DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT,
   MAX_PROMPT_STUDIO_PROMPT_LIMIT,
   MIN_PROMPT_STUDIO_PROMPT_LIMIT,
+  NO_PROMPT_STUDIO_PROMPT_LIMIT,
   isValidPromptStudioPromptLimit,
   promptCharacterLength
 } from '@shared/prompt-studio/limits'
@@ -39,10 +40,14 @@ let copyTimer: ReturnType<typeof setTimeout> | undefined
 const limitDraft = ref(String(studio.modelPromptLimit))
 const limitInvalid = ref(false)
 
+function limitText(limit: number | null): string {
+  return limit === null ? '' : String(limit)
+}
+
 watch(
   () => [studio.modelSlug, studio.modelPromptLimit] as const,
   () => {
-    limitDraft.value = String(studio.modelPromptLimit)
+    limitDraft.value = limitText(studio.modelPromptLimit)
     limitInvalid.value = false
   },
   { immediate: true }
@@ -53,7 +58,7 @@ function commitPromptLimit(): void {
   if (!text) {
     limitInvalid.value = false
     studio.setPromptLimit(null)
-    limitDraft.value = String(studio.modelPromptLimit)
+    limitDraft.value = limitText(studio.modelPromptLimit)
     return
   }
   const value = Number(text)
@@ -65,11 +70,23 @@ function commitPromptLimit(): void {
   studio.setPromptLimit(value)
 }
 
+/** The button switches between "no limit" and the 2500 default. */
+function toggleNoPromptLimit(): void {
+  studio.setPromptLimit(
+    studio.modelPromptLimit === null ? null : NO_PROMPT_STUDIO_PROMPT_LIMIT
+  )
+  limitDraft.value = limitText(studio.modelPromptLimit)
+  limitInvalid.value = false
+}
+
 const resultPromptLength = computed(() =>
   studio.result ? promptCharacterLength(studio.result.prompt) : 0
 )
 const promptOverLimit = computed(
-  () => !!studio.result && resultPromptLength.value > studio.modelPromptLimit
+  () =>
+    !!studio.result &&
+    studio.modelPromptLimit !== null &&
+    resultPromptLength.value > studio.modelPromptLimit
 )
 
 const canAddImages = computed(() => studio.images.length < MAX_PROMPT_STUDIO_IMAGES)
@@ -92,6 +109,22 @@ const options = computed(() =>
 const activeSpec = computed(
   () => PROMPT_STUDIO_SPECS.find((spec) => spec.slug === studio.modelSlug) ?? null
 )
+
+/**
+ * The procedure picker. `''` keeps the default derived from the spec kind, so
+ * picking a video model does not silently keep a still-image procedure.
+ */
+const taskOptions = computed(() => [
+  {
+    value: '',
+    label: t(
+      activeSpec.value?.kind === 'video' ? 'promptStudio.tasks.autoVideo' : 'promptStudio.tasks.autoImage'
+    )
+  },
+  { value: 'text-to-image', label: t('promptStudio.tasks.text-to-image') },
+  { value: 'edit', label: t('promptStudio.tasks.edit') },
+  { value: 'from-reference', label: t('promptStudio.tasks.from-reference') }
+])
 
 /** The style hint is localized; the spec's own wording is the fallback. */
 const activeStyleLabel = computed(() => {
@@ -207,26 +240,51 @@ onBeforeUnmount(() => {
           </p>
         </div>
 
-        <div class="prompt-studio__limit">
-          <Input
-            v-model="limitDraft"
-            type="text"
-            inputmode="numeric"
-            :pattern="'[0-9]*'"
-            :label="t('promptStudio.promptLimit')"
-            :hint="t('promptStudio.promptLimitHint', { default: DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT })"
-            :error="
-              limitInvalid
-                ? t('promptStudio.promptLimitInvalid', {
-                    min: MIN_PROMPT_STUDIO_PROMPT_LIMIT,
-                    max: MAX_PROMPT_STUDIO_PROMPT_LIMIT
-                  })
-                : undefined
-            "
-            data-testid="prompt-studio-prompt-limit"
-            @blur="commitPromptLimit"
-            @keydown.enter.prevent="commitPromptLimit"
+        <div class="prompt-studio__field">
+          <Select
+            v-model="studio.task"
+            :options="taskOptions"
+            :aria-label="t('promptStudio.task')"
+            :label="t('promptStudio.task')"
+            size="sm"
+            data-testid="prompt-studio-task"
           />
+        </div>
+
+        <div class="prompt-studio__limit">
+          <div class="prompt-studio__limit-row">
+            <Input
+              v-model="limitDraft"
+              type="text"
+              inputmode="numeric"
+              :pattern="'[0-9]*'"
+              :label="t('promptStudio.promptLimit')"
+              :hint="t('promptStudio.promptLimitHint', { default: DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT })"
+              :disabled="studio.modelPromptLimit === null"
+              :error="
+                limitInvalid
+                  ? t('promptStudio.promptLimitInvalid', {
+                      min: MIN_PROMPT_STUDIO_PROMPT_LIMIT,
+                      max: MAX_PROMPT_STUDIO_PROMPT_LIMIT
+                    })
+                  : undefined
+              "
+              data-testid="prompt-studio-prompt-limit"
+              @blur="commitPromptLimit"
+              @keydown.enter.prevent="commitPromptLimit"
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              class="prompt-studio__no-limit"
+              :class="{ 'is-active': studio.modelPromptLimit === null }"
+              :aria-pressed="studio.modelPromptLimit === null"
+              data-testid="prompt-studio-no-limit"
+              @click="toggleNoPromptLimit"
+            >
+              {{ t('promptStudio.promptNoLimit') }}
+            </Button>
+          </div>
           <p
             v-if="studio.result"
             class="prompt-studio__limit-count"
@@ -234,15 +292,17 @@ onBeforeUnmount(() => {
             data-testid="prompt-studio-prompt-count"
           >
             {{
-              promptOverLimit
-                ? t('promptStudio.promptTooLong', {
-                    used: resultPromptLength,
-                    limit: studio.modelPromptLimit
-                  })
-                : t('promptStudio.promptCount', {
-                    used: resultPromptLength,
-                    limit: studio.modelPromptLimit
-                  })
+              studio.modelPromptLimit === null
+                ? t('promptStudio.promptCountNoLimit', { used: resultPromptLength })
+                : promptOverLimit
+                  ? t('promptStudio.promptTooLong', {
+                      used: resultPromptLength,
+                      limit: studio.modelPromptLimit
+                    })
+                  : t('promptStudio.promptCount', {
+                      used: resultPromptLength,
+                      limit: studio.modelPromptLimit
+                    })
             }}
           </p>
         </div>
@@ -477,6 +537,24 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   flex: 0 0 auto;
+}
+.prompt-studio__limit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.prompt-studio__limit-row > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.prompt-studio__no-limit {
+  /* Match the input height so the button sits on the same line. */
+  height: var(--height-input);
+  flex: 0 0 auto;
+}
+.prompt-studio__no-limit.is-active {
+  border: 1px solid var(--accent);
+  color: var(--accent);
 }
 .prompt-studio__limit-count {
   margin: 0;

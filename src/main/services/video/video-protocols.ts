@@ -92,6 +92,8 @@ export interface VideoQueryOutcome {
   resultUrl: string | null
   /** The result URL is a vendor endpoint that must be fetched with credentials. */
   resultRequiresAuth: boolean
+  /** Direct result URL from the poll payload; tried only when the primary download fails. */
+  fallbackResultUrl: string | null
   error: string | null
 }
 
@@ -247,20 +249,17 @@ function dashscopeLegacyImage(modelId: string): boolean {
   return /wanx|wan2/i.test(modelId)
 }
 
+/**
+ * dsh-style passthrough: whichever size hint the caller set goes to the relay
+ * raw. The relay maps it onto its upstream model; guessing a pixel table here
+ * is what relays silently drop or downgrade.
+ */
 function sizeForOpenAi(
   parameters: Partial<Record<VideoParameterName, VideoParameterValue>>
 ): string | undefined {
-  const size = parameters.size
-  if (typeof size === 'string' && /^\d{2,5}x\d{2,5}$/.test(size)) return size
-  const resolution = parameters.resolution
-  const ratio = parameters.aspectRatio
-  const table: Record<string, Record<string, string>> = {
-    '720p': { '16:9': '1280x720', '9:16': '720x1280', '1:1': '720x720' },
-    '1080p': { '16:9': '1920x1080', '9:16': '1080x1920', '1:1': '1080x1080' }
-  }
-  if (typeof resolution === 'string' && typeof ratio === 'string')
-    return table[resolution.toLowerCase()]?.[ratio]
-  if (typeof ratio === 'string' && table['1080p']![ratio]) return table['1080p']![ratio]
+  if (typeof parameters.size === 'string') return parameters.size
+  if (typeof parameters.resolution === 'string') return parameters.resolution
+  if (typeof parameters.aspectRatio === 'string') return parameters.aspectRatio
   return undefined
 }
 
@@ -346,16 +345,17 @@ export function buildVideoSubmit(route: VideoRoute, input: VideoSubmitInput): Vi
   switch (route.protocol) {
     case 'openai-videos': {
       const size = sizeForOpenAi(p)
-      const fields: Record<string, string> = {
+      const fields: Record<string, string | number> = {
         model: route.modelId,
         prompt: input.prompt
       }
       if (typeof p.duration === 'number') fields.seconds = String(p.duration)
       if (size) fields.size = size
-      if (typeof p.seed === 'number') fields.seed = String(p.seed)
-      // A relay that proxies Kling/Vidu behind `/v1/videos` may only accept the
-      // image as a JSON string, so the shape is a model setting, not a guess.
-      if (input.sourceImageDataUrl && route.openaiReference === 'json') {
+      if (typeof p.seed === 'number') fields.seed = p.seed
+      // A relay that proxies Kling/Vidu behind `/v1/videos` usually only
+      // accepts the image as a JSON string, so that is the default; multipart
+      // is kept for the official Sora API behind a model setting.
+      if (input.sourceImageDataUrl && (route.openaiReference ?? 'json') === 'json') {
         fields.input_reference = input.sourceImageDataUrl
         return {
           url: root(route, '/videos'),
@@ -365,12 +365,13 @@ export function buildVideoSubmit(route: VideoRoute, input: VideoSubmitInput): Vi
         }
       }
       const reference = input.sourceImageDataUrl ? splitDataUrl(input.sourceImageDataUrl) : null
-      // A local frame cannot be a JSON string here: `/v1/videos` takes
-      // `input_reference` as an uploaded file part, so the whole body becomes
-      // multipart and the boundary-carrying Content-Type must stay unset.
+      // Only an explicit multipart model setting lands here: the official Sora
+      // API takes `input_reference` as an uploaded file part, so the whole
+      // body becomes multipart and the boundary-carrying Content-Type must
+      // stay unset.
       if (reference) {
         const form = new FormData()
-        for (const [name, value] of Object.entries(fields)) form.set(name, value)
+        for (const [name, value] of Object.entries(fields)) form.set(name, String(value))
         form.set(
           'input_reference',
           new Blob([reference.bytes], { type: reference.mimeType }),
@@ -906,6 +907,7 @@ export function parseVideoQuery(
     progress: null,
     resultUrl: null,
     resultRequiresAuth: false,
+    fallbackResultUrl: null,
     error: null
   }
   switch (route.protocol) {
@@ -914,16 +916,20 @@ export function parseVideoQuery(
       const direct = safeResultUrl(
         readPath(payload, 'output.url') ?? readPath(payload, 'url') ?? readPath(payload, 'video_url')
       )
-      const taskId = asString(readPath(payload, 'id'))
+      const taskId = asString(readPath(payload, 'id')) ?? context.taskId ?? null
+      // The relay serves the original artifact from its own /content endpoint
+      // (see the relay docs the reference plugin follows); the URL embedded in
+      // the poll payload is an upstream temp link and only a fallback.
+      const contentUrl = taskId
+        ? `${root(route, `/videos/${encodeURIComponent(taskId)}/content`)}`
+        : null
       return {
         ...none,
         status,
         progress: progressOf(readPath(payload, 'progress')),
-        resultUrl:
-          status === 'completed' && !direct && taskId
-            ? `${root(route, `/videos/${encodeURIComponent(taskId)}/content`)}`
-            : direct,
-        resultRequiresAuth: status === 'completed' && !direct,
+        resultUrl: status === 'completed' ? (contentUrl ?? direct) : null,
+        resultRequiresAuth: status === 'completed' && contentUrl !== null,
+        fallbackResultUrl: status === 'completed' ? direct : null,
         error: asString(readPath(payload, 'error.message') ?? readPath(payload, 'error'))
       }
     }

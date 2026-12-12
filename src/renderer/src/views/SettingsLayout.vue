@@ -13,7 +13,6 @@ import {
   AppWindow,
   Archive,
   Code2,
-  Download,
   Eraser,
   FileCode2,
   Fish,
@@ -104,12 +103,6 @@ const menuItems = computed(() => {
     }
   ]
   items.push({
-    id: 'updates',
-    to: '/settings/updates',
-    label: t('settings.updates'),
-    icon: Download
-  })
-  items.push({
     id: 'about',
     to: '/settings/about',
     label: t('settings.about'),
@@ -133,7 +126,7 @@ const groups = computed(() => {
     preferences: ['general', 'ai', 'voice', 'shortcuts', 'nav', 'mascot', 'desktop-pet', 'market'],
     agents: ['instructions', 'mcp', 'subagents'],
     workspace: ['overview', 'workspace', 'session-cleanup'],
-    system: ['remote', 'config', 'paths', 'backup', 'diagnostics', 'updates', 'about', 'developer']
+    system: ['remote', 'config', 'paths', 'backup', 'diagnostics', 'about', 'developer']
   }
   return Object.entries(ids)
     .map(([id, entries]) => ({
