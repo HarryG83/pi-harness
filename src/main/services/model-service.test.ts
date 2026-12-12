@@ -511,6 +511,14 @@ describe('media metadata merge', () => {
     expect(cleared.media?.overrides).toBeUndefined()
   })
 
+  it('does not persist an empty media mirror', () => {
+    const merged = mergeMediaMeta(undefined, form({ image: true, video: null }))
+    expect(merged.media).toBeUndefined()
+
+    const kept = mergeMediaMeta({ media: { protocol: 'google' } }, form({ image: false }))
+    expect(kept.media).toEqual({ protocol: 'google' })
+  })
+
   it('keeps parameter defaults and overrides the form left undefined', () => {
     const merged = mergeMediaMeta(
       {

@@ -324,19 +324,19 @@ export function applyVideoFormToPiModel(
   const block: Record<string, unknown> = {
     ...(model.video && typeof model.video === 'object' ? (model.video as Record<string, unknown>) : {})
   }
+  // Video is off when the form sends `null` or a pair with neither mode on.
+  // An off model keeps no routing: it explains requests that will never be
+  // made, and a stale protocol used to re-create the block on every save.
+  const videoOff =
+    media.video === null ||
+    (media.video !== undefined && !media.video.t2v && !media.video.i2v)
   if (media.video !== undefined) {
     if (media.video) {
       block.t2v = media.video.t2v === true
       block.i2v = media.video.i2v === true
     } else {
-      // Turning video off also drops its routing, so no orphan protocol or
-      // mapping survives a model that no longer generates video. The timeout
-      // stays: image models share it.
       delete block.t2v
       delete block.i2v
-      delete block.protocol
-      delete block.openaiReference
-      delete block.customJson
     }
   }
   for (const key of VIDEO_MEDIA_FORM_KEYS) {
@@ -344,6 +344,19 @@ export function applyVideoFormToPiModel(
     if (value === undefined) continue
     if (value === null) delete block[key]
     else block[key] = value
+  }
+  if (videoOff) {
+    for (const key of [
+      'protocol',
+      'openaiReference',
+      'customJson',
+      'maxPromptLength',
+      'generationDefaults',
+      'overrides',
+      'constraints'
+    ]) {
+      delete block[key]
+    }
   }
   if (Object.keys(block).length) next.video = block
   else delete next.video

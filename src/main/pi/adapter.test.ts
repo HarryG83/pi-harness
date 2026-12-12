@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyVideoFormToPiModel,
   domainModelToPi,
   domainProviderToPi,
   modelToDomain,
@@ -155,5 +156,61 @@ describe('modelToDomain', () => {
 
     expect(model.vision).toBe(true)
     expect(model.capabilities.vision).toBe(true)
+  })
+
+  it('does not report a video block for a model whose metadata mirror is empty', () => {
+    const model = modelToDomain(
+      'geeknow',
+      { id: 'doubao-seedream-5-0-260128', input: ['text'] },
+      'openai-completions',
+      { capabilities: { image: true }, media: {} } as never
+    )
+
+    expect(model.video).toBeUndefined()
+    expect(model.capabilities.video).toBeUndefined()
+  })
+})
+
+describe('applyVideoFormToPiModel', () => {
+  it('drops the routing of an explicitly disabled video model', () => {
+    const next = applyVideoFormToPiModel(
+      {
+        id: 'doubao-seedream-5-0-260128',
+        video: {
+          t2v: true,
+          i2v: false,
+          protocol: 'volcengine',
+          timeoutMs: 60_000,
+          constraints: { duration: { values: [5] } }
+        } as never
+      },
+      {
+        video: { t2v: false, i2v: false },
+        protocol: 'volcengine',
+        constraints: { duration: { values: [5] } }
+      }
+    )
+
+    // The explicit pair stays so the model-id heuristic cannot switch it on.
+    expect(next.video).toEqual({ t2v: false, i2v: false, timeoutMs: 60_000 })
+  })
+
+  it('does not re-add a stale protocol after the capability is cleared', () => {
+    const next = applyVideoFormToPiModel(
+      { id: 'relay-model', video: { protocol: 'openai-videos' } as never },
+      { video: null, protocol: 'openai-videos' }
+    )
+
+    expect(next.video).toBeUndefined()
+  })
+
+  it('leaves the block alone when the form does not carry the video state', () => {
+    const existing: PiModelConfig = {
+      id: 'sora-2',
+      video: { protocol: 'openai-videos', constraints: { duration: { values: [8] } } }
+    }
+    const next = applyVideoFormToPiModel(existing, {})
+
+    expect(next.video).toEqual(existing.video)
   })
 })

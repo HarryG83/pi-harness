@@ -15,12 +15,14 @@ describe('video model capabilities', () => {
         capabilities: { video: { t2v: true, i2v: false } }
       })
     ).toEqual({ t2v: true, i2v: false })
+    // A declared pair is the user's answer, even when both modes are off: the
+    // catalog heuristic must not switch a model the user turned off back on.
     expect(
       resolveVideoCapabilities({
         modelId: 'sora-2',
         capabilities: { video: { t2v: false, i2v: false } }
       })
-    ).toEqual({ t2v: true, i2v: true })
+    ).toEqual({ t2v: false, i2v: false })
   })
 
   it('falls back to documented model ids only when nothing is declared', () => {

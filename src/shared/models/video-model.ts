@@ -37,11 +37,15 @@ type VideoAwareModel =
 /**
  * Capability resolution order: explicit metadata (capability checkbox) first,
  * catalog name second, otherwise "not a video model".
+ *
+ * A declared pair is authoritative even when both modes are off: the user
+ * turned video off for a model whose id (sora, kling, seedance, ...) would
+ * otherwise make the catalog heuristic switch it back on.
  */
 export function resolveVideoCapabilities(model: VideoAwareModel): VideoCapabilities {
   if (!model) return { t2v: false, i2v: false }
   const declared = model.capabilities?.video
-  if (declared && (declared.t2v || declared.i2v)) {
+  if (declared && (declared.t2v !== undefined || declared.i2v !== undefined)) {
     return { t2v: declared.t2v === true, i2v: declared.i2v === true }
   }
   if (isVideoModelId(model.modelId)) return { t2v: true, i2v: true }

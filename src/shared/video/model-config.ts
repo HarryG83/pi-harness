@@ -40,12 +40,15 @@ export function mergeVideoModelConfig(
     ...(legacy?.t2v === undefined ? {} : { t2v: legacy.t2v }),
     ...(legacy?.i2v === undefined ? {} : { i2v: legacy.i2v })
   }
-  if (!fromConfig && !base && !Object.keys(capabilities).length) return undefined
-  return {
+  // An empty mirror (`media: {}` is what older builds wrote for every saved
+  // model) must not turn into an empty `video` block: every consumer treats a
+  // present block as "this model is configured for video".
+  const merged: VideoModelConfig = {
     ...capabilities,
     ...(base ?? {}),
     ...(fromConfig ?? {})
   }
+  return Object.keys(merged).length ? merged : undefined
 }
 
 /** Reads back only what the writer manages; the rest of the block is preserved. */

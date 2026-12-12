@@ -74,7 +74,7 @@ import { useProvidersStore } from '@renderer/stores/providers'
 import { formatRelativeTime } from '@renderer/utils/format'
 import { chooseModelCreateProvider } from '@renderer/utils/model-provider-selection'
 import { isImageGenerationModel } from '@shared/models/image-model'
-import { isOpenAiVideosModel, isVideoStudioModel } from '@shared/models/video-model'
+import { isOpenAiVideosModel, isVideoStudioModel, resolveVideoCapabilities } from '@shared/models/video-model'
 import { latestModelIds, pickNewestModel } from '@shared/providers/latest-models'
 
 const props = withDefaults(
@@ -149,6 +149,21 @@ const defaultForm = (): ModelForm => ({
 const form = ref<ModelForm>(defaultForm())
 const videoProtocolOptions = VIDEO_PROTOCOL_IDS.map((id) => ({ value: id, label: id }))
 const videoCapability = computed(() => form.value.media?.video ?? null)
+/**
+ * The image flag is written only when the user changed it. Writing the
+ * checkbox's default `false` for an untouched model used to turn off the
+ * catalog-name default (a `seedream` model silently stopped being an image
+ * model after any save).
+ */
+const imageTouched = ref(false)
+/**
+ * Whether the video capability is on. `form.media.video` may also hold an
+ * explicit "off" pair so a catalog-name heuristic cannot switch the model back
+ * on; that state is not the same as "this model generates video".
+ */
+const videoEnabled = computed(
+  () => !!videoCapability.value && (videoCapability.value.t2v || videoCapability.value.i2v)
+)
 const imageCapability = computed(() => form.value.media?.image === true)
 const videoProtocol = ref('')
 const videoCustomJson = ref('')
@@ -351,7 +366,7 @@ const openaiReferenceOptions = computed(() =>
  */
 const openaiRelayWarning = computed(
   () =>
-    !!videoCapability.value &&
+    videoEnabled.value &&
     videoProtocol.value === 'openai-videos' &&
     !isOpenAiVideosModel(form.value.modelId.trim())
 )
@@ -361,11 +376,16 @@ function patchMedia(patch: Partial<NonNullable<ModelForm['media']>>): void {
 }
 
 function toggleImageCapability(): void {
+  imageTouched.value = true
   patchMedia({ image: !imageCapability.value })
 }
 
 function toggleVideoCapability(): void {
-  patchMedia({ video: videoCapability.value ? null : { t2v: true, i2v: false } })
+  // Turning video off is written as an explicit false pair. Clearing the block
+  // would let the model-id heuristic (sora/kling/seedance/...) turn it back on.
+  patchMedia({
+    video: videoEnabled.value ? { t2v: false, i2v: false } : { t2v: true, i2v: false }
+  })
 }
 
 function toggleVideoMode(mode: 't2v' | 'i2v'): void {
@@ -468,6 +488,12 @@ function selectModelPreset(modelId: string) {
     thinkingMap.value = next.thinking
     form.value.thinkingLevels = model?.thinkingLevels ? { ...model.thinkingLevels } : undefined
   }
+  // Preview the catalog default the model gets once saved, without marking the
+  // checkbox as user-set.
+  if (!imageTouched.value)
+    patchMedia({
+      image: isImageGenerationModel({ modelId: modelId.trim(), capabilities: {} })
+    })
   previousDefaults = next
 }
 
@@ -793,6 +819,7 @@ function buildThinkingLevels(): ModelForm['thinkingLevels'] {
 function openCreate() {
   previousDefaults = undefined
   editingId.value = null
+  imageTouched.value = false
   form.value = defaultForm()
   videoProtocol.value = ''
   videoCustomJson.value = ''
@@ -810,8 +837,24 @@ function openCreate() {
   dialogOpen.value = true
 }
 
+/**
+ * The form's video state, resolved exactly like the model list: a declared
+ * pair wins, a documented video model id is the default, and a block that only
+ * carries routing does not read as "video on".
+ */
+function videoFormState(model: ModelDefinition): NonNullable<ModelForm['media']>['video'] {
+  const capabilities = resolveVideoCapabilities(model)
+  if (capabilities.t2v || capabilities.i2v)
+    return { t2v: capabilities.t2v, i2v: capabilities.i2v }
+  const declared = model.capabilities.video ?? model.video
+  if (declared && (declared.t2v !== undefined || declared.i2v !== undefined))
+    return { t2v: false, i2v: false }
+  return null
+}
+
 function openEdit(model: ModelDefinition) {
   editingId.value = model.id
+  imageTouched.value = false
   const provider = providersStore.items.find((p) => p.id === model.providerId)
   useProviderProtocol.value = !provider || provider.protocol === model.protocol
   form.value = {
@@ -828,12 +871,11 @@ function openEdit(model: ModelDefinition) {
     maxOutputTokens: model.maxOutputTokens,
     thinkingLevels: model.thinkingLevels as ModelForm['thinkingLevels'],
     media: {
-      image: model.capabilities.image === true,
-      video: model.video
-        ? { t2v: model.video.t2v === true, i2v: model.video.i2v === true }
-        : model.capabilities.video
-          ? { t2v: model.capabilities.video.t2v, i2v: model.capabilities.video.i2v }
-          : null,
+      // Same resolution as the badge: a declared flag wins, a dedicated image
+      // model id is the default, and an untouched flag stays unwritten so a
+      // plain save cannot turn the default off.
+      image: isImageGenerationModel(model),
+      video: videoFormState(model),
       protocol: model.video?.protocol ?? null,
       timeoutMs: model.video?.timeoutMs ?? null
     }
@@ -943,29 +985,29 @@ async function save() {
       )
       return
     }
+    // Electron IPC cannot structured-clone Vue reactive proxies, so the media
+    // block is rebuilt as a plain snapshot.
+    const mediaSnapshot = media
+      ? toIpcModelMedia(media, {
+          protocol: (videoProtocol.value || null) as VideoProtocolId | null,
+          customJson: customJson ?? null,
+          generationDefaults: videoParameters.generationDefaults,
+          overrides: videoParameters.overrides,
+          timeoutMs: imageCapability.value || videoCapability.value ? mediaTimeout : null,
+          maxPromptLength: videoCapability.value ? promptLimit : null,
+          openaiReference:
+            videoCapability.value && videoProtocol.value === 'openai-videos'
+              ? ((videoOpenaiReference.value || 'json') as 'multipart' | 'json')
+              : null,
+          constraints: videoCapability.value ? videoConstraintValues : null
+        })
+      : undefined
+    // An untouched image checkbox must not overwrite the catalog default, so the
+    // flag is written only after the user turns it on or off.
+    if (mediaSnapshot && !imageTouched.value) delete mediaSnapshot.image
     const payload: ModelForm = {
       ...form.value,
-      ...(media
-        ? {
-            // Electron IPC cannot structured-clone Vue reactive proxies, so the
-            // media block is rebuilt as a plain snapshot.
-            media: toIpcModelMedia(media, {
-              protocol: (videoProtocol.value || null) as VideoProtocolId | null,
-              customJson: customJson ?? null,
-              generationDefaults: videoParameters.generationDefaults,
-              overrides: videoParameters.overrides,
-              timeoutMs: imageCapability.value || videoCapability.value ? mediaTimeout : null,
-              maxPromptLength: videoCapability.value ? promptLimit : null,
-              openaiReference:
-                videoCapability.value && videoProtocol.value === 'openai-videos'
-                  ? ((videoOpenaiReference.value || 'json') as
-                      | 'multipart'
-                      | 'json')
-                  : null,
-              constraints: videoCapability.value ? videoConstraintValues : null
-            })
-          }
-        : {}),
+      ...(mediaSnapshot ? { media: mediaSnapshot } : {}),
       providerId,
       contextWindow: parseOptionalInt(contextWindowStr.value),
       maxOutputTokens: parseOptionalInt(maxOutputStr.value),
@@ -1690,7 +1732,7 @@ onMounted(async () => {
             <label
               class="inline-flex cursor-pointer items-center gap-1.5 h-[26px] rounded-[var(--radius-sm)] border px-2.5 text-[11.5px] transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)]"
               :class="
-                videoCapability
+                videoEnabled
                   ? 'border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent)]'
                   : 'border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
               "
@@ -1698,7 +1740,7 @@ onMounted(async () => {
               <input
                 type="checkbox"
                 class="sr-only"
-                :checked="!!videoCapability"
+                :checked="videoEnabled"
                 data-testid="model-media-video"
                 @change="toggleVideoCapability"
               />
@@ -1707,7 +1749,7 @@ onMounted(async () => {
           </div>
 
           <div
-            v-if="imageCapability || videoCapability"
+            v-if="imageCapability || videoEnabled"
             class="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
           >
             <Input
@@ -1727,7 +1769,7 @@ onMounted(async () => {
           </div>
 
           <div
-            v-if="videoCapability"
+            v-if="videoEnabled"
             class="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
           >
             <Input
@@ -1746,7 +1788,7 @@ onMounted(async () => {
             />
           </div>
 
-          <div v-if="videoCapability" class="space-y-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+          <div v-if="videoEnabled" class="space-y-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
             <p class="text-[10.5px] text-[var(--text-tertiary)]">{{ $t('models.videoHint') }}</p>
             <div class="flex flex-wrap gap-1.5">
               <label
@@ -1754,7 +1796,7 @@ onMounted(async () => {
                 :key="mode"
                 class="inline-flex cursor-pointer items-center gap-1.5 h-[26px] rounded-[var(--radius-sm)] border px-2.5 text-[11.5px] transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)]"
                 :class="
-                  videoCapability[mode]
+                  videoCapability?.[mode]
                     ? 'border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent)]'
                     : 'border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
                 "
@@ -1762,7 +1804,7 @@ onMounted(async () => {
                 <input
                   type="checkbox"
                   class="sr-only"
-                  :checked="videoCapability[mode]"
+                  :checked="videoCapability?.[mode]"
                   :data-testid="'model-video-' + mode"
                   @change="toggleVideoMode(mode)"
                 />
@@ -1845,7 +1887,7 @@ onMounted(async () => {
               </div>
             </div>
             <div
-              v-if="videoCapability"
+              v-if="videoEnabled"
               class="space-y-1.5 border-t border-[var(--border-subtle)] pt-2"
             >
               <p class="text-[10.5px] text-[var(--text-tertiary)]">

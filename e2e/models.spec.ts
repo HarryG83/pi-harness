@@ -294,6 +294,55 @@ test.describe('Models', () => {
     expect(pageErrors).toEqual([])
   })
 
+  test('keeps the catalog image default until the image flag is toggled', async ({ page }) => {
+    const pageErrors: string[] = []
+    page.on('pageerror', (error) => pageErrors.push(error.stack ?? error.message))
+
+    await expect(page.getByText('Pi-Harness').first()).toBeVisible({ timeout: 30_000 })
+    await page.locator('a[href="#/models"]').click()
+    await page.getByTestId('provider-tab-models').click()
+    await page.getByRole('button', { name: /新建模型|New model/ }).click()
+
+    const modelId = 'doubao-seedream-5-0-260128'
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel(/模型 ID|Model ID/).fill(modelId)
+    await dialog.getByLabel(/显示名称|Display name/).fill(modelId)
+    // The catalog classifies this id, so the checkbox previews the default.
+    await expect(dialog.getByTestId('model-media-image')).toBeChecked()
+    await dialog.getByRole('button', { name: /保存|Save/ }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByTestId('model-flag-image')).toHaveCount(1)
+
+    const row = page
+      .locator('div.col-span-full.grid-cols-subgrid')
+      .filter({ hasText: modelId })
+    const readBack = async () =>
+      page.evaluate(
+        async (id) => (await window.piSwitch.models.list()).find((model) => model.modelId === id),
+        modelId
+      )
+
+    // A plain edit + save must not write the checkbox default back as "off".
+    await row.getByRole('button', { name: /编辑|Edit/ }).click()
+    const edit = page.getByRole('dialog')
+    await expect(edit.getByTestId('model-media-image')).toBeChecked()
+    await edit.getByRole('button', { name: /保存|Save/ }).click()
+    await expect(edit).toHaveCount(0)
+    await expect(page.getByTestId('model-flag-image')).toHaveCount(1)
+    expect((await readBack())?.capabilities.image).toBeUndefined()
+
+    // Turning it off is the user's answer and survives the next read.
+    await row.getByRole('button', { name: /编辑|Edit/ }).click()
+    const off = page.getByRole('dialog')
+    await off.getByTestId('model-media-image').click({ force: true })
+    await expect(off.getByTestId('model-media-image')).not.toBeChecked()
+    await off.getByRole('button', { name: /保存|Save/ }).click()
+    await expect(off).toHaveCount(0)
+    await expect(page.getByTestId('model-flag-image')).toHaveCount(0)
+    expect((await readBack())?.capabilities.image).toBe(false)
+    expect(pageErrors).toEqual([])
+  })
+
   test('filters the model table by capability from the column header', async ({ page }) => {
     const pageErrors: string[] = []
     page.on('pageerror', (error) => pageErrors.push(error.stack ?? error.message))

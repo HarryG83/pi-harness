@@ -39,6 +39,8 @@ describe('mergeVideoModelConfig', () => {
   it('returns nothing when neither source holds a configuration', () => {
     expect(mergeVideoModelConfig(undefined, undefined)).toBeUndefined()
     expect(mergeVideoModelConfig(undefined, {})).toBeUndefined()
+    // An empty mirror is what older builds left behind for every saved model.
+    expect(mergeVideoModelConfig(undefined, { media: {} })).toBeUndefined()
   })
 })
 

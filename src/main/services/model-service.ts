@@ -534,8 +534,12 @@ export function mergeMediaMeta(
       }
     : prevMedia
 
+  // An empty mirror is not "no media": every save used to leave `media: {}`
+  // behind, which the video read path turned into an enabled `video` block.
+  const hasMedia = nextMedia !== undefined && Object.keys(nextMedia).length > 0
+
   return {
     capabilities,
-    ...(nextMedia ? { media: nextMedia } : {})
+    media: hasMedia ? nextMedia : undefined
   }
 }
