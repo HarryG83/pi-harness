@@ -252,13 +252,16 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="prompt-studio__limit">
+          <label class="prompt-studio__limit-label" for="prompt-studio-prompt-limit">
+            {{ t('promptStudio.promptLimit') }}
+          </label>
           <div class="prompt-studio__limit-row">
             <Input
+              id="prompt-studio-prompt-limit"
               v-model="limitDraft"
               type="text"
               inputmode="numeric"
               :pattern="'[0-9]*'"
-              :label="t('promptStudio.promptLimit')"
               :hint="t('promptStudio.promptLimitHint', { default: DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT })"
               :disabled="studio.modelPromptLimit === null"
               :error="
@@ -537,6 +540,12 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   flex: 0 0 auto;
+}
+.prompt-studio__limit-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
 .prompt-studio__limit-row {
   display: flex;
