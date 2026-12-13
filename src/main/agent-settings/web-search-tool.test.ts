@@ -41,8 +41,8 @@ const resolvedFor = (
 function tools(resolved: ResolvedWebSearch | null) {
   const built = webSearchTools({ target: async () => resolved })
   return {
-    search: built.find((tool) => tool.name === 'web_search')!,
-    context: built.find((tool) => tool.name === 'url_context')!
+    search: built.find((tool) => tool.name === 'harness_web_search')!,
+    context: built.find((tool) => tool.name === 'harness_url_context')!
   }
 }
 
@@ -130,7 +130,7 @@ describe('resolveApiRoot', () => {
   })
 })
 
-describe('web_search tool', () => {
+describe('harness_web_search tool', () => {
   it('refuses to run when no provider is enabled', async () => {
     await expect(run(tools(null).search, { query: 'x' })).rejects.toThrow(
       /No web search provider is enabled/
@@ -298,7 +298,7 @@ describe('web_search tool', () => {
   })
 })
 
-describe('url_context tool', () => {
+describe('harness_url_context tool', () => {
   it('retrieves each URL and reports per-URL status', async () => {
     fetchMock
       .mockResolvedValueOnce(reply({ title: 'One', content: 'body one' }))

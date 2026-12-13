@@ -299,7 +299,7 @@ const bocha: VerifiedProvider = {
   }
 }
 
-/** Bocha has a search endpoint only, so url_context stays unavailable there. */
+/** Bocha has a search endpoint only, so harness_url_context stays unavailable there. */
 export const VERIFIED_PROVIDERS: Partial<Record<WebSearchProviderId, VerifiedProvider>> = {
   deepseek,
   bocha
@@ -352,7 +352,7 @@ export function webSearchTools(options: WebSearchToolsOptions): ToolDefinition[]
 
   const tools: ToolDefinition[] = [
     {
-      name: 'web_search',
+      name: 'harness_web_search',
       label: 'Web search',
       description:
         'Search the web for current information using the provider enabled in Settings (DeepSeek or Bocha). Returns ranked results with titles, URLs and summaries. Cite the URLs you use.',
@@ -428,7 +428,7 @@ export function webSearchTools(options: WebSearchToolsOptions): ToolDefinition[]
       }
     },
     {
-      name: 'url_context',
+      name: 'harness_url_context',
       label: 'URL context',
       description:
         'Retrieve the readable text of up to 20 public web pages using the enabled provider. Use when a specific URL must be read rather than searched for.',
@@ -450,7 +450,7 @@ export function webSearchTools(options: WebSearchToolsOptions): ToolDefinition[]
         if (!provider) throw new Error(unsupportedProviderMessage(resolved.provider.id))
         if (!provider.fetchPage)
           throw new Error(
-            `${resolved.provider.id} has no page retrieval endpoint. Enable DeepSeek for url_context.`
+            `${resolved.provider.id} has no page retrieval endpoint. Enable DeepSeek for harness_url_context.`
           )
         if (!resolved.fetchContent)
           throw new Error(

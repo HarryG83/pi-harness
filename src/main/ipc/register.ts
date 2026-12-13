@@ -175,7 +175,7 @@ export interface Services {
   settingsStore: JsonStore<AppSettings>
   uiStateStore: JsonStore<Record<string, unknown>>
   config: PiConfigService
-  /** Web search settings, shared with the agent's web_search tool. Set by registerIpc(). */
+  /** Web search settings, shared with the agent's harness_web_search tool. Set by registerIpc(). */
   webSearch?: import('../agent-settings/web-search-service').WebSearchSettingsService
   providers: ProviderService
   providerGateway?: LocalProviderGateway
@@ -281,7 +281,7 @@ export function registerIpc(services: Services): Services {
     access: services.workspace.access
   })
   registerIntelligenceIpc(ipcMain, wrap, services.intelligence, services.architectureViewer)
-  // The agent's web_search tool reads the same settings the panel writes.
+  // The agent's harness_web_search tool reads the same settings the panel writes.
   services.webSearch = registerAgentSettingsIpc(
     ipcMain,
     wrap,
