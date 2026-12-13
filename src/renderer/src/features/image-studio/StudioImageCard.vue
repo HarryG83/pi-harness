@@ -2,6 +2,7 @@
 import { onBeforeUnmount } from 'vue'
 import { Download, Trash2 } from '@lucide/vue'
 import IconButton from '@renderer/components/ui/IconButton.vue'
+import MediaGenerationMeta from '@renderer/components/media/MediaGenerationMeta.vue'
 import type { StudioImage } from './library'
 import { imageDownloadName } from './image-files'
 
@@ -27,9 +28,11 @@ onBeforeUnmount(() => URL.revokeObjectURL(url))
         <img :src="url" :alt="work.prompt" loading="lazy" />
       </button>
       <div class="image-turn__actions">
-        <span class="image-turn__model" :title="work.fallbackModelId ?? work.modelId">
-          {{ work.fallbackModelId ?? work.modelId }}
-        </span>
+        <MediaGenerationMeta
+          :model-id="work.fallbackModelId ?? work.modelId"
+          :created-at="work.createdAt"
+          :time-label="$t('imageStudio.generatedAt')"
+        />
         <span v-if="work.fallbackModelId" class="image-turn__svg-badge">{{
           $t('imageStudio.svgFallback')
         }}</span>
@@ -100,15 +103,6 @@ onBeforeUnmount(() => URL.revokeObjectURL(url))
   display: flex;
   align-items: center;
   gap: 2px;
-}
-.image-turn__model {
-  flex: 1;
-  overflow: hidden;
-  min-width: 0;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .image-turn__svg-badge {
   flex-shrink: 0;

@@ -175,6 +175,8 @@ export interface Services {
   settingsStore: JsonStore<AppSettings>
   uiStateStore: JsonStore<Record<string, unknown>>
   config: PiConfigService
+  /** Web search settings, shared with the agent's web_search tool. Set by registerIpc(). */
+  webSearch?: import('../agent-settings/web-search-service').WebSearchSettingsService
   providers: ProviderService
   providerGateway?: LocalProviderGateway
   chatGpt?: ChatGptAccounts
@@ -252,7 +254,7 @@ function parseInput<T>(schema: ZodType<T>, input: unknown, message: string): T {
   return parsed.data
 }
 
-export function registerIpc(services: Services): void {
+export function registerIpc(services: Services): Services {
   const {
     settingsStore,
     uiStateStore,
@@ -279,7 +281,8 @@ export function registerIpc(services: Services): void {
     access: services.workspace.access
   })
   registerIntelligenceIpc(ipcMain, wrap, services.intelligence, services.architectureViewer)
-  registerAgentSettingsIpc(
+  // The agent's web_search tool reads the same settings the panel writes.
+  services.webSearch = registerAgentSettingsIpc(
     ipcMain,
     wrap,
     config,
@@ -1222,6 +1225,7 @@ export function registerIpc(services: Services): void {
     registerHarnessPluginsIpc(ipcMain, wrap, services.harnessPlugins, services.workspace.access)
 
   void app
+  return services
 }
 
 export function broadcastConfigChanged(win: BrowserWindow | null): void {

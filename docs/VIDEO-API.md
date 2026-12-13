@@ -73,7 +73,7 @@ protocol   → 这条 model 的上游异步任务 API 家族（显式选择，�
 | `runway` | `POST /text_to_video`（图生走 `/image_to_video`） | `GET /tasks/{taskId}` | Bearer + `X-Runway-Version` | ✅ `promptImage` |
 | `luma` | `POST /generations` | `GET /generations/{taskId}` | Bearer | ✅ `keyframes.frame0` |
 | `zhipu` | `POST /video/generations` | `GET /async-result/{taskId}` | Bearer | ✅ `image_url` |
-| `siliconflow` | `POST /video/submit` | **`POST /video/status`**（body 带 `requestId`） | Bearer | ✅ `image` |
+| `siliconflow` | `POST /video/submit` | **`POST /video/status`**（body 带 `requestId`） | Bearer | ✅ `images[]` + `role: first_frame` |
 | `stability` | `POST /image-to-video`（multipart 上传首帧） | `GET /image-to-video/result/{taskId}`（`Accept: video/*`） | Bearer | ✅ 只支持图生视频 |
 | `custom-json` | 用户声明 `createPath` | 用户声明 `queryPath`（必须含 `{taskId}`，固定 GET） | bearer / header / query | 需显式声明 `sourceImage` 字段 |
 
@@ -225,10 +225,17 @@ Runway 的 `ratio` 是**像素比例**，所以路由会把宽高比翻译成像
 ### 3.10 `siliconflow`
 
 ```json
-{ "model": "Wan-AI/Wan2.1-I2V-14B-720P", "prompt": "…", "image_size": "1280x720", "seed": 42, "image": "data:…" }
+{
+  "model": "MiniMaxAI/MiniMax-H3",
+  "prompt": "…",
+  "resolution": "768p",
+  "ratio": "16:9",
+  "duration": 5,
+  "images": [{ "url": "data:image/png;base64,…", "role": "first_frame" }]
+}
 ```
 
-图生视频靠 `image` 字段触发，与文生视频共用一个 `/video/submit`。
+图生视频靠 `images[]` 触发（每个元素必须同时有 `url` 和 `role`），与文生视频共用一个 `/video/submit`。`resolution` 与 `ratio` 直出（上游档位由模型约束声明，如 H3 是 `480p` / `768p`），`duration` 按秒计费。参考图已决定画面比例，所以带 `images` 时不再发 `ratio`。旧的 `image` / `image_size` 字段上游已不生效，本版不再发送。
 
 状态查询是 **POST**：`POST /video/status`，body `{ "requestId": "…" }`；`status` 为 `Pending` / `Processing` / `Succeed` / `Failed`，结果取 `results.videos[0].url`，原因取 `reason`。
 
@@ -413,7 +420,7 @@ fingerprint = SHA256(providerKey, baseUrl, protocol, modelId,
 | Runway Gen-4 | `runway` | `promptText` / `promptImage`，像素比例 + 版本头 |
 | Luma Ray | `luma` | `duration` 带 `s`；结果在 `assets.video` |
 | 智谱 CogVideoX | `zhipu` | `video_result[0].url` |
-| SiliconFlow | `siliconflow` | 状态查询是 POST + `requestId` |
+| SiliconFlow | `siliconflow` | 状态查询是 POST + `requestId`；首帧走 `images[]`（`image_size` / `image` 已废弃） |
 | Stability | `stability` | 只有图生视频；结果就是视频字节 |
 | Grok Imagine | `custom-json` | xAI 视频形状：`request_id` + `video.url`，配方见 §10.3 |
 | MiniMax H3 | `minimax` | `content[]` + 必填 `resolution`/`duration`/`ratio` |

@@ -59,6 +59,10 @@ const api: PiSwitchAPI = {
       get: () => invoke(IPC_INVOKE.agentSettingsAiGet),
       set: (input) => invoke(IPC_INVOKE.agentSettingsAiSet, input)
     },
+    webSearch: {
+      get: () => invoke(IPC_INVOKE.agentSettingsWebSearchGet),
+      save: (input) => invoke(IPC_INVOKE.agentSettingsWebSearchSave, input)
+    },
     instructions: {
       read: (input) => invoke(IPC_INVOKE.agentSettingsInstructionsRead, input),
       save: (input) => invoke(IPC_INVOKE.agentSettingsInstructionsSave, input)

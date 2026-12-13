@@ -137,6 +137,10 @@ test('selects image models from all configured providers including hidden models
     const card = page.getByTestId('studio-image')
     await expect(card).toHaveCount(1)
     await expect(card.getByRole('img')).toBeVisible()
+    // The generated image states which model produced it and when.
+    const cardMeta = card.getByTestId('media-generation-meta')
+    await expect(cardMeta).toContainText(modelId)
+    await expect(cardMeta.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/)
     expect(requests[0]?.url).toBe('/v1/images/generations')
     expect(JSON.parse(requests[0]!.body)).toEqual({
       model: modelId,

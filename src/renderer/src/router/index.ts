@@ -125,6 +125,13 @@ const router = createRouter({
           meta: { i18nKey: 'agentSettings.mcp' }
         },
         {
+          path: 'web-search',
+          name: 'settings-web-search',
+          component: () => import('@renderer/views/AgentSettingsView.vue'),
+          props: { section: 'web-search' },
+          meta: { i18nKey: 'agentSettings.webSearch' }
+        },
+        {
           path: 'subagents',
           name: 'settings-subagents',
           component: () => import('@renderer/views/AgentSettingsView.vue'),

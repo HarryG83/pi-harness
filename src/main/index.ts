@@ -44,6 +44,8 @@ import { ArchitectureSnapshots } from './intelligence/snapshots'
 import { ArchifyProvider } from './intelligence/archify'
 import { ArchitectureModel } from './intelligence/model'
 import { architectureTools } from './intelligence/tools'
+import { webSearchTools } from './agent-settings/web-search-tool'
+import type { WebSearchSettingsService } from './agent-settings/web-search-service'
 import { ArchitectureViewer } from './intelligence/viewer'
 import { canUseArchitectureFullscreen } from './intelligence/fullscreen-permission'
 import { log } from './services/logger'
@@ -62,7 +64,12 @@ import { registerMediaProtocolHandler, registerMediaProtocolScheme } from './med
 import { ModelService } from './services/model-service'
 import { SkillsService } from './services/skills-service'
 import { DiagnosticsService } from './services/diagnostics-service'
-import { registerIpc, broadcastConfigChanged, broadcastNotification } from './ipc/register'
+import {
+  registerIpc,
+  broadcastConfigChanged,
+  broadcastNotification,
+  type Services
+} from './ipc/register'
 import { createMainWindow } from './window/create-window'
 import { installAppMenu } from './window/app-menu'
 import { AppTrayController } from './window/app-tray'
@@ -214,6 +221,9 @@ if (!gotLock) {
 } else {
   void bootstrap()
 }
+
+/** Bound by registerIpc(); the agent's web search tools resolve it lazily. */
+let webSearchService: WebSearchSettingsService | null = null
 
 async function bootstrap(): Promise<void> {
   PetService.registerScheme()
@@ -585,11 +595,15 @@ async function bootstrap(): Promise<void> {
       }
     },
     architectureHint: (cwd) => intelligence.hint(cwd),
-    customTools: async (_cwd, sessionId) =>
-      architectureTools(
+    // Read lazily: registerIpc() populates this holder after the runtime options
+    // are built, and customTools only runs once a session starts.
+    customTools: async (_cwd, sessionId) => [
+      ...architectureTools(
         intelligence,
         () => workspaceState.getFoldersForSession(sessionId)[0]?.resolvedPath ?? null
       ),
+      ...webSearchTools({ target: () => webSearchService?.resolved() ?? Promise.resolve(null) })
+    ],
     getPrompt: (sessionId) => workspaceState.getPromptForSession(sessionId),
     assertWritable: (target, sessionId, permissionMode, signal) => {
       const folders = workspaceState.getFoldersForSession(sessionId)
@@ -891,7 +905,7 @@ async function bootstrap(): Promise<void> {
   })
   seasonal.start()
 
-  registerIpc({
+  const services: Services = {
     celebrationGift: new CelebrationGiftService(userData(), config, chatGpt, freeModels),
     seasonal,
     runtimes,
@@ -982,7 +996,9 @@ async function bootstrap(): Promise<void> {
         mainWindow.focus()
       })
     }
-  })
+  }
+
+  webSearchService = registerIpc(services).webSearch ?? null
 
   openMainWindow(developmentPackPaths ? '/workspace' : undefined)
 

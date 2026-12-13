@@ -3,11 +3,22 @@ import { computed, defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@renderer/components/common/PageHeader.vue'
 const props = defineProps<{
-  section: 'ai' | 'voice' | 'shortcuts' | 'instructions' | 'mcp' | 'subagents' | 'remote'
+  section:
+    | 'ai'
+    | 'voice'
+    | 'shortcuts'
+    | 'instructions'
+    | 'mcp'
+    | 'subagents'
+    | 'web-search'
+    | 'remote'
 }>()
 const { t } = useI18n()
 const views = {
   ai: defineAsyncComponent(() => import('@renderer/features/agent-settings/AiSettings.vue')),
+  'web-search': defineAsyncComponent(
+    () => import('@renderer/features/agent-settings/WebSearchSettings.vue')
+  ),
   voice: defineAsyncComponent(() => import('@renderer/features/agent-settings/VoiceSettings.vue')),
   shortcuts: defineAsyncComponent(
     () => import('@renderer/features/agent-settings/ShortcutSettings.vue')
@@ -22,6 +33,8 @@ const views = {
   remote: defineAsyncComponent(() => import('@renderer/features/agent-settings/RemoteSettings.vue'))
 }
 const view = computed(() => views[props.section])
+// Section ids are route slugs; the web search copy lives under a camelCase key.
+const labels = computed(() => (props.section === 'web-search' ? 'webSearch' : props.section))
 </script>
 <template>
   <div
@@ -30,9 +43,9 @@ const view = computed(() => views[props.section])
   >
     <PageHeader
       ><div>
-        <h1 class="text-[15px] font-semibold">{{ t(`agentSettings.${section}`) }}</h1>
+        <h1 class="text-[15px] font-semibold">{{ t(`agentSettings.${labels}`) }}</h1>
         <p class="mt-1 text-xs text-[var(--text-tertiary)]">
-          {{ t(`agentSettings.${section}Hint`) }}
+          {{ t(`agentSettings.${labels}Hint`) }}
         </p>
       </div></PageHeader
     >

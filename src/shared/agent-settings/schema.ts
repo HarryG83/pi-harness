@@ -292,6 +292,12 @@ export const remoteApprovalResponseSchema = z.strictObject({
 })
 export interface AgentSettingsAPI {
   ai: { get(): Promise<AiPreferences>; set(input: AiPreferences): Promise<AiPreferences> }
+  webSearch: {
+    get(): Promise<import('./web-search').WebSearchSettings>
+    save(
+      input: import('./web-search').WebSearchSaveInput
+    ): Promise<import('./web-search').WebSearchSettings>
+  }
   instructions: {
     read(scope: SettingsScope): Promise<InstructionDocument>
     save(input: z.infer<typeof instructionSaveSchema>): Promise<InstructionDocument>

@@ -23,6 +23,7 @@ import {
   remotePairSchema,
   remoteApprovalResponseSchema
 } from '@shared/agent-settings/schema'
+import { webSearchSaveSchema } from '@shared/agent-settings/web-search'
 import type { IpcHandleRegistrar } from './trusted-ipc'
 import type { PiConfigService } from '../pi/config-service'
 import type { FileAccessService } from '../files/file-access-service'
@@ -30,6 +31,7 @@ import { ValidationError } from '../services/errors'
 import { JsonStore } from '../services/storage'
 import { McpDiscoveryService } from '../agent-settings/mcp-discovery'
 import { AgentPreferencesService } from '../agent-settings/preferences-service'
+import { WebSearchSettingsService } from '../agent-settings/web-search-service'
 import { LiveVoiceService, DEFAULT_VOICE } from '../agent-settings/voice-service'
 import { RemoteHostService } from '../agent-settings/remote-service'
 import type { VoiceHost } from '../agent-settings/voice-service'
@@ -42,8 +44,9 @@ export function registerAgentSettingsIpc(
   access: FileAccessService,
   getWindow: () => BrowserWindow | null,
   voiceHost?: VoiceHost
-): void {
+): WebSearchSettingsService {
   const preferences = new AgentPreferencesService(config, access)
+  const webSearch = new WebSearchSettingsService(undefined, config)
   const discovery = new McpDiscoveryService(preferences, access)
   const voice = new LiveVoiceService(
     new JsonStore(path.join(app.getPath('userData'), 'voice.json'), DEFAULT_VOICE),
@@ -81,6 +84,10 @@ export function registerAgentSettingsIpc(
   const none = z.undefined()
   handle(IPC_INVOKE.agentSettingsAiGet, none, () => preferences.ai())
   handle(IPC_INVOKE.agentSettingsAiSet, aiPreferencesSchema, (input) => preferences.saveAi(input))
+  handle(IPC_INVOKE.agentSettingsWebSearchGet, none, () => webSearch.settings())
+  handle(IPC_INVOKE.agentSettingsWebSearchSave, webSearchSaveSchema, (input) =>
+    webSearch.save(input)
+  )
   handle(IPC_INVOKE.agentSettingsInstructionsRead, scopeSchema, (input) =>
     preferences.instructions(input)
   )
@@ -143,4 +150,5 @@ export function registerAgentSettingsIpc(
     host.extend({ projectId: z.string().min(1).max(256) }),
     ({ id, projectId }) => remote.create(id, projectId)
   )
+  return webSearch
 }

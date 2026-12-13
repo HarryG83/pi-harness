@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   ai: vi.fn(),
   instructions: vi.fn(),
   mcp: vi.fn(),
+  webSearch: vi.fn(),
+  saveWebSearch: vi.fn(),
   pair: vi.fn(),
   audio: vi.fn(),
   mute: vi.fn(),
@@ -17,6 +19,13 @@ vi.mock('../agent-settings/preferences-service', () => ({
     ai = mocks.ai
     instructions = mocks.instructions
     mcp = mocks.mcp
+  }
+}))
+vi.mock('../agent-settings/web-search-service', () => ({
+  WebSearchSettingsService: class {
+    settings = mocks.webSearch
+    save = mocks.saveWebSearch
+    resolved = async () => null
   }
 }))
 vi.mock('../agent-settings/remote-service', () => ({
@@ -72,6 +81,25 @@ describe('agent settings IPC', () => {
       'Invalid'
     )
     await expect(
+      invoke(IPC_INVOKE.agentSettingsWebSearchSave, {
+        defaultProvider: 'deepseek',
+        resultCount: 5,
+        fetchContent: true,
+        providers: { deepseek: { enabled: true, apiKey: 'key', clearKey: true } }
+      })
+    ).rejects.toThrow('Invalid')
+    await expect(
+      invoke(IPC_INVOKE.agentSettingsWebSearchSave, {
+        defaultProvider: 'unknown-provider',
+        resultCount: 5,
+        fetchContent: true,
+        providers: {}
+      })
+    ).rejects.toThrow('Invalid')
+    await expect(
+      invoke(IPC_INVOKE.agentSettingsWebSearchGet, { defaultProvider: 'deepseek' })
+    ).rejects.toThrow('Invalid')
+    await expect(
       invoke(IPC_INVOKE.voicePrepare, { sessionId: 'known', shareContext: true, root: '/outside' })
     ).rejects.toThrow('Invalid')
     await expect(
@@ -113,6 +141,13 @@ describe('agent settings IPC', () => {
     await invoke(IPC_INVOKE.agentSettingsAiGet)
     await invoke(IPC_INVOKE.agentSettingsInstructionsRead, {})
     await invoke(IPC_INVOKE.agentSettingsMcpList, { root: '/project' })
+    await invoke(IPC_INVOKE.agentSettingsWebSearchGet)
+    await invoke(IPC_INVOKE.agentSettingsWebSearchSave, {
+      defaultProvider: 'deepseek',
+      resultCount: 5,
+      fetchContent: true,
+      providers: { deepseek: { enabled: true, apiKey: 'sk-fixture' } }
+    })
     const input = { label: 'Fixture', url: 'ws://127.0.0.1:1234/v1/racp/ws', token: 'ppt1.fixture' }
     await invoke(IPC_INVOKE.remoteHostsPair, input)
     await invoke(IPC_INVOKE.voiceMute, {
@@ -123,9 +158,33 @@ describe('agent settings IPC', () => {
     expect(mocks.ai).toHaveBeenCalledOnce()
     expect(mocks.instructions).toHaveBeenCalledWith({})
     expect(mocks.mcp).toHaveBeenCalledWith({ root: '/project' })
+    expect(mocks.webSearch).toHaveBeenCalledOnce()
+    expect(mocks.saveWebSearch).toHaveBeenCalledWith({
+      defaultProvider: 'deepseek',
+      resultCount: 5,
+      fetchContent: true,
+      providers: { deepseek: { enabled: true, apiKey: 'sk-fixture' } }
+    })
     expect(mocks.pair).toHaveBeenCalledWith(input)
     expect(mocks.mute).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000000', false)
     expect(mocks.reset).toHaveBeenCalledOnce()
     expect(mocks.reset).toHaveBeenCalledWith()
+  })
+
+  it('returns the web search service so the agent can resolve credentials', () => {
+    const handlers = new Map<string, unknown>()
+    const ipc = {
+      handle: (channel: string, handler: unknown) => handlers.set(channel, handler)
+    } as IpcHandleRegistrar
+    const service = registerAgentSettingsIpc(
+      ipc,
+      (fn) => fn(),
+      {} as PiConfigService,
+      {} as FileAccessService,
+      () => null
+    )
+    // The runtime's customTools depend on this instance, not a fresh one.
+    expect(service).toBeDefined()
+    expect(typeof service.resolved).toBe('function')
   })
 })

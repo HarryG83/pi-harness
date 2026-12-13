@@ -393,11 +393,16 @@ class PetApp {
     let lastMovePos = { x: 0, y: 0 }
     let releaseVelocity = { x: 0, y: 0 }
     let dragGeneration = 0
+    // dblclick fires after pointerup, so the drag flag is already cleared by
+    // then; remember whether the pointer sequence that just ended was a drag.
+    let lastReleaseWasDrag = false
 
     fish.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return
       event.preventDefault()
       dismissPetMenu()
+      // A pending drag flag never survives a new pointer sequence.
+      lastReleaseWasDrag = false
       const local = this.localPoint(event)
       if (this.stage) {
         const hit = this.stage.hit(local.x, local.y)
@@ -441,15 +446,31 @@ class PetApp {
     })
 
     fish.addEventListener('dblclick', (event) => {
-      if (!this.stage || this.taskActive) return
-      const local = this.localPoint(event)
-      this.stage.surpriseAt(local.x, local.y)
+      // A double-click that ends a drag is not an open request — the user was
+      // moving the pet, so keep the release position and behaviour untouched.
+      if (lastReleaseWasDrag) {
+        lastReleaseWasDrag = false
+        if (!this.stage || this.taskActive) return
+        const local = this.localPoint(event)
+        this.stage.surpriseAt(local.x, local.y)
+        return
+      }
+      // Play the same surprise feedback, then open the console. Failure is
+      // non-fatal: the pet must stay usable if the host window is unavailable.
+      if (this.stage) {
+        const local = this.localPoint(event)
+        this.stage.surpriseAt(local.x, local.y)
+      }
+      void api.openMain('main').catch(() => {
+        /* Ignore — the pet keeps working without the host window. */
+      })
     })
 
     fish.addEventListener('pointerup', (event) => {
       if (event.button !== 0 || this.pointerDownAt === 0) return
       fish.style.cursor = 'grab'
       const wasDragging = this.dragging
+      lastReleaseWasDrag = wasDragging
       this.dragging = false
       this.pointerDownAt = 0
       if (wasDragging) {

@@ -175,10 +175,6 @@ test('writes the prompt with the LLM picked in the writer list', async ({ page, 
     )
     // The counter shows the prompt length against its per-model ceiling.
     await expect(studio.getByTestId('prompt-studio-prompt-count')).toContainText('/ 2500')
-    // The first card is the one-shot paste target: one complete JSON payload.
-    const final = studio.getByTestId('prompt-studio-field-final')
-    await expect(final).toContainText('"prompt": "a cat on a windowsill watching the rain"')
-    await expect(final).toContainText('"aspect_ratio": "16:9"')
     await expect(studio.getByTestId('prompt-studio-meta')).toContainText('studio-writer / writer-b')
     expect(requests[0]?.model).toBe('writer-b')
 

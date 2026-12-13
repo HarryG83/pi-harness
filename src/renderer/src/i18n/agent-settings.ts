@@ -21,13 +21,100 @@ export const agentSettingsEn = {
   shortcuts: 'Keyboard shortcuts',
   instructions: 'Instructions',
   mcp: 'MCP',
+  webSearch: 'Web search',
   subagents: 'Subagents',
   remote: 'Remote hosts',
+  webSearchDefaults: 'Search defaults',
+  webSearchDefault: 'Default provider',
+  webSearchResultCount: 'Results per search',
+  webSearchFetchContent: 'Return page text',
+  webSearchFetchContentHint:
+    'Include the page body with each result so the assistant can read it without another request.',
+  webSearchSyntax: 'Query syntax',
+  webSearchSyntaxHint:
+    'Queries are passed to the search service unchanged. Several operators can be combined in one query.',
+  webSearchOptions: 'Providers',
+  webSearchDocs: 'Docs',
+  webSearchEndpoint: 'Search endpoint',
+  webSearchFetchEndpoint: 'Page extraction endpoint',
+  webSearchKeySaved: 'A key is saved. Leave it blank to keep it.',
+  webSearchKeyPlaceholder: 'Paste the {env} key',
+  webSearchNoKey: 'No key required.',
+  webSearchClearKey: 'Remove saved key',
+  webSearchKeyWillClear: 'Key is removed when you save',
+  webSearchKeyRequired: 'Add an API key before enabling {provider}.',
+  webSearchKeyFromProvider: 'Uses the DeepSeek model API key',
+  webSearchSaveDefaults: 'Save search defaults',
+  webSearchSaveProvider: 'Save {provider}',
+  webSearchEndpointInvalid: 'Use an HTTPS endpoint without credentials or query parameters.',
+  webSearchPrivacy: 'API keys are stored by the operating system and never shown again.',
+  webSearchReachability: {
+    stable: 'Stable in China',
+    reachable: 'Reachable in China',
+    overseas: 'Reachable overseas'
+  },
+  webSearchProviders: {
+    deepseek: {
+      name: 'DeepSeek web search',
+      description:
+        'First-party search and page fetch API. Returns titles, links, snippets, summaries and optionally the page text.',
+      note: 'Uses the DeepSeek API key. Reuses the key of a directly configured DeepSeek model when one exists. Supports site:, lang:, after: and before: operators.'
+    },
+    bocha: {
+      name: 'Bocha',
+      description:
+        'Search API built for assistants, covering news, images, video, encyclopedia and academic sources.',
+      note: 'Free tier for individuals and small teams. Lowest latency from mainland China.'
+    },
+    tavily: {
+      name: 'Tavily',
+      description:
+        'Search, page extraction, crawling and deep research endpoints designed for agent frameworks.',
+      note: 'Direct connections are reset from mainland China; works through a proxy. 1,000 free searches per month.'
+    },
+    serper: {
+      name: 'Serper',
+      description:
+        'Google results as an API, including images, news, places, scholar and video search.',
+      note: '2,500 free requests, then about $2 per 1,000. Cheapest Google-backed option.'
+    },
+    exa: {
+      name: 'Exa',
+      description: 'Semantic search that matches meaning instead of keywords, plus page content.',
+      note: '1,000 free searches per month. Best when you need content similar to a reference page.'
+    },
+    firecrawl: {
+      name: 'Firecrawl',
+      description: 'Turns pages and whole sites into clean Markdown for the assistant to read.',
+      note: 'Page extraction only. Pair it with a search provider such as Bocha or Serper.'
+    },
+    serpapi: {
+      name: 'SerpAPI',
+      description: 'Structured results from Google, Bing, Baidu, YouTube and other engines.',
+      note: '100 free searches per month, then paid plans. Useful for Baidu or Bing results.'
+    },
+    jina: {
+      name: 'Jina Reader',
+      description: 'Reads a URL and returns Markdown.',
+      note: 'Works without a key and answers through a proxy; direct connections from mainland China time out.'
+    },
+    'google-cse': {
+      name: 'Google Custom Search',
+      description: 'Official Google search API backed by a programmable search engine.',
+      note: 'Answers through a proxy; direct connections from mainland China time out. Besides the API key it needs a search engine ID (cx).'
+    },
+    duckduckgo: {
+      name: 'DuckDuckGo',
+      description: 'Keyless web search through the HTML results endpoint.',
+      note: 'Reachable overseas without a key. Use a proxy when your network is restricted; the endpoint returns HTML and may throttle automated queries.'
+    }
+  },
   aiHint: 'Choose how the assistant thinks, uses context and recovers from errors.',
   voiceHint: 'Talk with an audio model and see the conversation as it happens.',
   shortcutsHint: 'Personalize keyboard controls for common actions.',
   instructionsHint: 'Set the instructions the assistant follows across tasks or in one project.',
   mcpHint: 'Connect tools and data sources to your assistant.',
+  webSearchHint: 'Choose how the assistant searches the web and reads pages.',
   subagentsHint: 'Create specialized assistants and run tasks with them.',
   remoteHint: 'Pair with a pi-host machine to work with its projects and conversations.',
   save: 'Save changes',
@@ -201,13 +288,94 @@ export const agentSettingsZh: typeof agentSettingsEn = {
   shortcuts: '快捷键',
   instructions: '指令',
   mcp: 'MCP',
+  webSearch: '网页搜索',
   subagents: '子智能体',
   remote: '远程主机',
+  webSearchDefaults: '搜索默认设置',
+  webSearchDefault: '默认搜索服务',
+  webSearchResultCount: '每次搜索条数',
+  webSearchFetchContent: '返回网页正文',
+  webSearchFetchContentHint: '在结果中附上网页正文，助手无需再次请求就能阅读内容。',
+  webSearchSyntax: '搜索语法',
+  webSearchSyntaxHint: '查询会原样传给搜索服务，可在同一条查询中组合多个运算符。',
+  webSearchOptions: '搜索服务',
+  webSearchDocs: '文档',
+  webSearchEndpoint: '搜索接口地址',
+  webSearchFetchEndpoint: '网页提取接口地址',
+  webSearchKeySaved: '已保存密钥，留空以保留。',
+  webSearchKeyPlaceholder: '粘贴 {env} 密钥',
+  webSearchNoKey: '无需密钥。',
+  webSearchClearKey: '移除已保存密钥',
+  webSearchKeyWillClear: '保存后移除密钥',
+  webSearchKeyRequired: '启用 {provider} 前请先填写 API 密钥。',
+  webSearchKeyFromProvider: '使用 DeepSeek 模型的 API 密钥',
+  webSearchSaveDefaults: '保存搜索默认设置',
+  webSearchSaveProvider: '保存 {provider}',
+  webSearchEndpointInvalid: '请使用不含账号密码和查询参数的 HTTPS 地址。',
+  webSearchPrivacy: 'API 密钥由操作系统存储，之后不会再显示。',
+  webSearchReachability: {
+    stable: '国内稳定',
+    reachable: '国内可达',
+    overseas: '外网可达'
+  },
+  webSearchProviders: {
+    deepseek: {
+      name: 'DeepSeek 网页搜索',
+      description: '官方搜索与网页抓取接口，返回标题、链接、短摘要、长摘要，并可返回网页正文。',
+      note: '使用 DeepSeek API 密钥；已直连配置 DeepSeek 模型时直接复用该模型的密钥，无需再填。支持 site:、lang:、after:、before: 等搜索语法。'
+    },
+    bocha: {
+      name: '博查 Bocha',
+      description: '为 AI 助手设计的搜索接口，覆盖新闻、图片、视频、百科和学术等来源。',
+      note: '个人与小团队可免费使用，国内直连延迟最低。'
+    },
+    tavily: {
+      name: 'Tavily',
+      description: '面向 Agent 框架的搜索、网页提取、爬取和深度调研接口。',
+      note: '国内直连会被重置，需要代理；每月 1000 次免费搜索。'
+    },
+    serper: {
+      name: 'Serper',
+      description: '把 Google 搜索封装为接口，支持图片、新闻、地点、学术和视频搜索。',
+      note: '2500 次免费额度，之后约每 1000 次 2 美元，是最便宜的 Google 搜索方案。'
+    },
+    exa: {
+      name: 'Exa',
+      description: '按语义而非关键词匹配的搜索，同时可取回网页内容。',
+      note: '每月 1000 次免费搜索，适合“找出相似内容”这类任务。'
+    },
+    firecrawl: {
+      name: 'Firecrawl',
+      description: '把单个网页或整站转成干净的 Markdown，便于助手直接阅读。',
+      note: '只提供网页提取，需搭配博查、Serper 等搜索服务一起使用。'
+    },
+    serpapi: {
+      name: 'SerpAPI',
+      description: '返回 Google、Bing、百度、YouTube 等引擎的结构化搜索结果。',
+      note: '每月 100 次免费，之后为付费方案。需要百度或 Bing 结果时可用。'
+    },
+    jina: {
+      name: 'Jina Reader',
+      description: '读取指定网址并返回 Markdown。',
+      note: '免密钥即可用，经代理可访问；国内直连会超时。'
+    },
+    'google-cse': {
+      name: 'Google 自定义搜索',
+      description: 'Google 官方搜索接口，需搭配可编程搜索引擎。',
+      note: '经代理可访问，国内直连会超时；除 API Key 外还需要搜索引擎 ID（cx）。'
+    },
+    duckduckgo: {
+      name: 'DuckDuckGo',
+      description: '通过 HTML 结果端点搜索，无需密钥。',
+      note: '外网可达且无需密钥。网络受限时请配置代理；端点返回 HTML，自动化请求可能被限速。'
+    }
+  },
   aiHint: '设置助手的思考方式、上下文使用和错误重试。',
   voiceHint: '与语音模型实时交谈，并查看对话记录。',
   shortcutsHint: '自定义常用操作的键盘快捷键。',
   instructionsHint: '设置助手在所有任务或指定项目中遵循的指令。',
   mcpHint: '为助手连接工具和数据来源。',
+  webSearchHint: '设置助手如何搜索网页、如何读取网页内容。',
   subagentsHint: '创建专门的助手，并让它们执行任务。',
   remoteHint: '配对运行 pi-host 的主机，使用远程项目和会话。',
   save: '保存更改',

@@ -5,7 +5,7 @@ import { test, expect } from './fixtures'
 
 test.describe('Agent settings', () => {
   test.use({ fakeAudio: true })
-  test('shows seven destinations and preserves existing models and capabilities', async ({
+  test('shows eight destinations and preserves existing models and capabilities', async ({
     page
   }) => {
     await page.locator('a[href="#/settings"]').click()
@@ -15,6 +15,7 @@ test.describe('Agent settings', () => {
       'shortcuts',
       'instructions',
       'mcp',
+      'web-search',
       'subagents',
       'remote'
     ])
@@ -30,6 +31,7 @@ test.describe('Agent settings', () => {
       'shortcuts',
       'instructions',
       'mcp',
+      'web-search',
       'subagents',
       'remote'
     ]) {
@@ -45,6 +47,56 @@ test.describe('Agent settings', () => {
     await expect(page.getByTestId('settings-section-skills')).toHaveCount(0)
     await openOverflowPage(page, 'skills')
     await expect(page.locator('h1')).toContainText(/能力中心|Capabilities/)
+  })
+  test('configures web search providers without writing keys to the settings file', async ({
+    page,
+    testUserData
+  }) => {
+    await page.locator('a[href="#/settings"]').click()
+    await page.getByTestId('settings-section-web-search').click()
+    const panel = page.getByTestId('agent-settings-web-search')
+    await expect(panel.getByTestId('web-search-provider-deepseek')).toBeVisible()
+    await expect(panel.getByTestId('web-search-provider-bocha')).toBeVisible()
+    const deepseek = panel.getByTestId('web-search-provider-deepseek')
+    await panel.getByRole('switch', { name: '启用 deepseek' }).click()
+    await deepseek.getByRole('textbox', { name: 'API 密钥' }).fill('sk-e2e-fixture')
+    await deepseek.getByRole('button', { name: '保存 DeepSeek 网页搜索' }).click()
+    await expect(panel.getByRole('status')).toContainText('更改已保存')
+    const stored = JSON.parse(
+      await fs.readFile(path.join(testUserData, 'web-search.json'), 'utf8')
+    )
+    expect(stored).toEqual({
+      defaultProvider: 'deepseek',
+      resultCount: 5,
+      fetchContent: true,
+      providers: { deepseek: { enabled: true } }
+    })
+    expect(JSON.stringify(stored)).not.toContain('sk-e2e-fixture')
+    await expect(panel.getByRole('switch', { name: '启用 duckduckgo' })).toBeEnabled()
+    await expect(panel.getByRole('switch', { name: '启用 jina' })).toBeEnabled()
+    const duckduckgo = panel.getByTestId('web-search-provider-duckduckgo')
+    await panel.getByRole('switch', { name: '启用 duckduckgo' }).click()
+    await duckduckgo.getByRole('button', { name: '保存 DuckDuckGo' }).click()
+    await expect(panel.getByRole('status')).toContainText('更改已保存')
+    const withDuckDuckGo = JSON.parse(
+      await fs.readFile(path.join(testUserData, 'web-search.json'), 'utf8')
+    )
+    expect(withDuckDuckGo.providers).toEqual({
+      deepseek: { enabled: true },
+      duckduckgo: { enabled: true }
+    })
+    const bocha = panel.getByTestId('web-search-provider-bocha')
+    await panel.getByRole('switch', { name: '启用 bocha' }).click()
+    await bocha.getByRole('button', { name: '保存 博查 Bocha' }).click()
+    await expect(panel.getByRole('alert')).toContainText('博查 Bocha')
+    expect(
+      JSON.parse(await fs.readFile(path.join(testUserData, 'web-search.json'), 'utf8'))
+    ).toEqual(withDuckDuckGo)
+    if (process.env.PI_HARNESS_DESIGN_QA_DIR)
+      await page.screenshot({
+        path: path.join(process.env.PI_HARNESS_DESIGN_QA_DIR, 'agent-settings-web-search.png'),
+        fullPage: true
+      })
   })
   test('saves native AI preferences, instructions and MCP lifecycle through the bridge', async ({
     page,

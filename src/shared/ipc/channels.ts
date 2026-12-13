@@ -18,6 +18,8 @@ export const IPC_INVOKE = {
   agentSettingsMcpSave: invoke('agent-settings:mcp:save'),
   agentSettingsMcpToggle: invoke('agent-settings:mcp:toggle'),
   agentSettingsMcpRemove: invoke('agent-settings:mcp:remove'),
+  agentSettingsWebSearchGet: invoke('agent-settings:web-search:get'),
+  agentSettingsWebSearchSave: invoke('agent-settings:web-search:save'),
   voiceSettingsGet: invoke('voice:settings:get'),
   voiceSettingsSave: invoke('voice:settings:save'),
   voiceSettingsReset: invoke('voice:settings:reset'),

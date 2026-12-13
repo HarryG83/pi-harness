@@ -11,7 +11,6 @@ import {
   isValidPromptStudioPromptLimit,
   promptCharacterLength
 } from '@shared/prompt-studio/limits'
-import { composeFinalPrompt } from '@shared/prompt-studio/final-output'
 import { resolveAppLocale } from '@shared/constants/language'
 import { promptStyleLabel } from '@renderer/i18n/prompt-studio-styles'
 import {
@@ -158,24 +157,12 @@ const FIELDS: Array<{ key: keyof PromptStudioDraft; mono?: boolean }> = [
 const fields = computed(() => {
   const result = studio.result
   if (!result) return []
-  // The first card is the whole thing in one place: description plus the request
-  // parameters, ready to paste into the image or video tool.
-  const final = composeFinalPrompt(result)
-  return [
-    {
-      key: 'final',
-      // A JSON payload reads best in the mono font, a plain description does not.
-      mono: final.trimStart().startsWith('{'),
-      label: t('promptStudio.fields.final'),
-      value: final
-    },
-    ...FIELDS.filter(({ key }) => result[key].trim() !== '').map(({ key, mono }) => ({
-      key,
-      mono: Boolean(mono),
-      label: t(`promptStudio.fields.${key}`),
-      value: result[key]
-    }))
-  ]
+  return FIELDS.filter(({ key }) => result[key].trim() !== '').map(({ key, mono }) => ({
+    key,
+    mono: Boolean(mono),
+    label: t(`promptStudio.fields.${key}`),
+    value: result[key]
+  }))
 })
 
 const modelLabel = computed(() =>
@@ -450,9 +437,6 @@ onBeforeUnmount(() => {
               </Button>
             </header>
             <p class="prompt-studio__value" :class="{ 'is-mono': field.mono }">{{ field.value }}</p>
-            <p v-if="field.key === 'final'" class="prompt-studio__card-hint">
-              {{ t('promptStudio.finalHint') }}
-            </p>
           </article>
 
           <div class="prompt-studio__adjust">
@@ -749,12 +733,6 @@ onBeforeUnmount(() => {
   font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text-secondary);
-}
-.prompt-studio__card-hint {
-  margin: 6px 0 0;
-  font-size: 10.5px;
-  line-height: 1.5;
-  color: var(--text-tertiary);
 }
 .prompt-studio__adjust {
   display: flex;

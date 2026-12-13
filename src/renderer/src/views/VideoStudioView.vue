@@ -34,6 +34,7 @@ import {
   VIDEO_SOURCE_MIME_TYPES
 } from '@renderer/features/video-studio/source-image'
 import ComposerModelPicker from '@renderer/components/chat/ComposerModelPicker.vue'
+import MediaGenerationMeta from '@renderer/components/media/MediaGenerationMeta.vue'
 import Button from '@renderer/components/ui/Button.vue'
 import Switch from '@renderer/components/ui/Switch.vue'
 import Textarea from '@renderer/components/ui/Textarea.vue'
@@ -412,7 +413,9 @@ onMounted(() => {
                 <span class="video-studio__status" :data-status="entry.task.status">
                   {{ statusLabel(entry.task) }}
                 </span>
-                <span class="video-studio__reply-model">{{ entry.task.modelId }}</span>
+                <span v-if="!entry.task.mediaUrl" class="video-studio__reply-model">{{
+                  entry.task.modelId
+                }}</span>
               </p>
               <progress
                 v-if="entry.task.progress !== null && entry.task.status !== 'completed'"
@@ -441,6 +444,14 @@ onMounted(() => {
                   data-testid="video-studio-video"
                 />
                 <figcaption>
+                  <MediaGenerationMeta
+                    :model-id="entry.task.modelId"
+                    :created-at="
+                      entry.task.status === 'completed' ? entry.task.updatedAt : entry.task.createdAt
+                    "
+                    :time-label="t('videoStudio.generatedAt')"
+                    :data-testid="`video-studio-meta-${entry.task.operationId}`"
+                  />
                   <code v-if="entry.task.savedTo" :title="entry.task.savedTo">
                     {{ entry.task.savedTo }}
                   </code>
@@ -777,6 +788,12 @@ onMounted(() => {
   width: min(100%, 520px);
   border-radius: var(--message-radius);
   background: #000;
+}
+.video-studio__video figcaption {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
 }
 .video-studio__video code {
   display: block;

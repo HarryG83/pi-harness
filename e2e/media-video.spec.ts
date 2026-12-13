@@ -233,6 +233,9 @@ test('generates a video once per fingerprint and plays it from the media protoco
       size: '1920x1080'
     })
     await expect(thread.locator('figcaption code')).toContainText('pi-video-out-')
+    // The video states which model produced it and when, under the player.
+    await expect(thread.locator('figcaption')).toContainText('sora-2')
+    await expect(thread.locator('figcaption time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/)
     const savedPath = (await thread.locator('figcaption code').getAttribute('title')) ?? ''
     expect(fs.existsSync(savedPath)).toBe(true)
 
@@ -476,6 +479,10 @@ test('caches a turn reference image under user data and sends the audio switch',
     await studio.getByTestId('video-studio-generate').click()
     await expect(thread.getByTestId('video-studio-user')).toHaveCount(1)
     await expect(thread.getByTestId('video-studio-video')).toHaveCount(1, { timeout: 60_000 })
+    // The generated video names the model and the generation time under it.
+    const videoMeta = thread.getByTestId('video-studio-assistant').first().locator('figcaption')
+    await expect(videoMeta).toContainText('kling-v2')
+    await expect(videoMeta.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/)
 
     const created = requests.filter((entry) => entry.method === 'POST')
     expect(created).toHaveLength(1)

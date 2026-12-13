@@ -1012,6 +1012,7 @@ describe('VideoService', () => {
   it('reads a SiliconFlow task with a POST status body', async () => {
     const { service, calls } = await harness({
       media: { protocol: 'siliconflow' },
+      capabilities: { t2v: true, i2v: true },
       respond: (url, method) => {
         if (method === 'POST' && url.endsWith('/video/submit')) return json({ requestId: 'sf1' })
         if (method === 'POST' && url.endsWith('/video/status'))
@@ -1024,14 +1025,59 @@ describe('VideoService', () => {
       }
     })
 
-    const result = await service.generate({ ...request, size: '1280x720' })
+    const result = await service.generate({
+      ...request,
+      resolution: '768p',
+      aspectRatio: '9:16',
+      duration: 5
+    })
     expect(result.task.status).toBe('completed')
 
     const submit = calls.find((call) => call.url.endsWith('/video/submit'))!
-    expect(JSON.parse(submit.body!)).toMatchObject({ model: 'sora-2', image_size: '1280x720' })
+    expect(JSON.parse(submit.body!)).toEqual({
+      model: 'sora-2',
+      prompt: request.prompt,
+      resolution: '768p',
+      ratio: '9:16',
+      duration: 5
+    })
     const status = calls.find((call) => call.url.endsWith('/video/status'))!
     expect(status.method).toBe('POST')
     expect(JSON.parse(status.body!)).toEqual({ requestId: 'sf1' })
+  })
+
+  it('sends the SiliconFlow reference frame as a first_frame image', async () => {
+    const { service, calls } = await harness({
+      media: { protocol: 'siliconflow' },
+      capabilities: { t2v: false, i2v: true },
+      respond: (url, method) => {
+        if (method === 'POST' && url.endsWith('/video/submit')) return json({ requestId: 'sf2' })
+        if (method === 'POST' && url.endsWith('/video/status'))
+          return json({
+            status: 'Succeed',
+            results: { videos: [{ url: 'https://cdn.test/i2v.mp4' }] }
+          })
+        if (url === 'https://cdn.test/i2v.mp4') return new Response(new Uint8Array([4]))
+        return new Response('nope', { status: 404 })
+      }
+    })
+
+    await service.generate({
+      ...request,
+      mode: 'i2v',
+      resolution: '480p',
+      aspectRatio: '16:9',
+      duration: 5,
+      sourceImage: { mimeType: 'image/png', base64: 'AAAA', fileName: 'frame.png' }
+    })
+
+    const submit = calls.find((call) => call.url.endsWith('/video/submit'))!
+    const body = JSON.parse(submit.body!) as Record<string, unknown>
+    expect(body.images).toEqual([{ url: 'data:image/png;base64,AAAA', role: 'first_frame' }])
+    // The frame decides the ratio; the dead `image` / `image_size` fields stay out.
+    expect(body).not.toHaveProperty('ratio')
+    expect(body).not.toHaveProperty('image')
+    expect(body).not.toHaveProperty('image_size')
   })
 
   it('downloads the Stability result body with credentials', async () => {

@@ -597,12 +597,19 @@ export function buildVideoSubmit(route: VideoRoute, input: VideoSubmitInput): Vi
     }
 
     case 'siliconflow': {
-      // One submit endpoint for both modes; the source image turns it into i2v.
+      // One submit endpoint for both modes. The current API reads the reference
+      // frame from `images[]` (with a role) and bills `duration` per requested
+      // second; the `image_size` and bare `image` fields it replaced are gone.
       const body: Record<string, unknown> = { model: route.modelId, prompt: input.prompt }
-      const size = dimensionOf(p)
-      if (size) body.image_size = size
+      if (typeof p.resolution === 'string') body.resolution = p.resolution
+      const ratio = ratioOf(p)
+      // A reference frame decides the output ratio, so a width:height hint
+      // would only contradict it.
+      if (ratio && !input.sourceImageDataUrl) body.ratio = ratio
+      if (typeof p.duration === 'number') body.duration = p.duration
       if (typeof p.seed === 'number') body.seed = p.seed
-      if (input.sourceImageDataUrl) body.image = input.sourceImageDataUrl
+      if (input.sourceImageDataUrl)
+        body.images = [{ url: input.sourceImageDataUrl, role: 'first_frame' }]
       return {
         url: root(route, '/video/submit'),
         method: 'POST',

@@ -20,6 +20,7 @@ import {
   Info,
   LayoutDashboard,
   PanelLeft,
+  Search,
   Settings2,
   SlidersHorizontal,
   Sparkles,
@@ -69,6 +70,12 @@ const menuItems = computed(() => {
       icon: FileText
     },
     { id: 'mcp', to: '/settings/mcp', label: t('agentSettings.mcp'), icon: Server },
+    {
+      id: 'web-search',
+      to: '/settings/web-search',
+      label: t('agentSettings.webSearch'),
+      icon: Search
+    },
     { id: 'subagents', to: '/settings/subagents', label: t('agentSettings.subagents'), icon: Bot },
     { id: 'remote', to: '/settings/remote', label: t('agentSettings.remote'), icon: Globe },
     { id: 'nav', to: '/settings/nav', label: t('settings.navOrder'), icon: PanelLeft },
@@ -124,7 +131,7 @@ const menuItems = computed(() => {
 const groups = computed(() => {
   const ids: Record<string, string[]> = {
     preferences: ['general', 'ai', 'voice', 'shortcuts', 'nav', 'mascot', 'desktop-pet', 'market'],
-    agents: ['instructions', 'mcp', 'subagents'],
+    agents: ['instructions', 'mcp', 'web-search', 'subagents'],
     workspace: ['overview', 'workspace', 'session-cleanup'],
     system: ['remote', 'config', 'paths', 'backup', 'diagnostics', 'about', 'developer']
   }
