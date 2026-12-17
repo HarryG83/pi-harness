@@ -1031,11 +1031,29 @@ test.describe('Pi-Harness smoke', () => {
     await expect(page.locator('.workspace-tabbar')).toHaveCSS('height', '44px')
     const sidebarHeader = page.getByTestId('workspace-sidebar').locator('.mission-control-header')
     await expect(sidebarHeader).toHaveCSS('min-height', '44px')
-    // New Session and all three actions stay reachable without splitting their labels.
+    // New Session and Import Project stay side by side with labels; search and refresh stay reachable.
     const commands = page.getByTestId('workspace-command-actions')
-    await expect(commands.getByRole('button')).toHaveCount(3)
+    await expect(commands.getByRole('button')).toHaveCount(2)
     for (const button of await commands.getByRole('button').all())
       await expect(button).toBeVisible()
+    await expect(page.getByTestId('workspace-import-project')).toBeVisible()
+    const headerButtons = sidebarHeader.locator('button')
+    const ordered = await headerButtons.evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute('data-testid'))
+    )
+    expect(ordered).toEqual([
+      'workspace-new-session',
+      'workspace-import-project',
+      'workspace-search',
+      'workspace-refresh'
+    ])
+    const newSessionBox = await page
+      .getByTestId('workspace-new-session')
+      .evaluate((node) => node.getBoundingClientRect().toJSON())
+    const importBox = await page
+      .getByTestId('workspace-import-project')
+      .evaluate((node) => node.getBoundingClientRect().toJSON())
+    expect(Math.abs(newSessionBox.top - importBox.top)).toBeLessThan(2)
     const headingLines = await page
       .getByTestId('workspace-new-session')
       .locator('span')

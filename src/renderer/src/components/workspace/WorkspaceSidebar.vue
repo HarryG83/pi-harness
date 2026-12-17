@@ -1044,6 +1044,23 @@ defineExpose({
         <SquarePen class="size-4 shrink-0" :stroke-width="1.75" aria-hidden="true" />
         <span class="whitespace-nowrap">{{ $t('workspace.newSession') }}</span>
       </button>
+      <button
+        type="button"
+        :disabled="importingProject"
+        :aria-label="importProjectLabel"
+        :title="importProjectLabel"
+        data-testid="workspace-import-project"
+        class="flex min-h-9 shrink-0 grow basis-auto items-center gap-2 rounded-[10px] px-1 py-2 text-left text-[13px] text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+        @click="importProjectSources"
+      >
+        <FolderOpen
+          class="size-4 shrink-0"
+          :class="importingProject ? 'animate-pulse' : ''"
+          :stroke-width="1.75"
+          aria-hidden="true"
+        />
+        <span class="whitespace-nowrap">{{ importProjectLabel }}</span>
+      </button>
       <div
         data-testid="workspace-command-actions"
         class="workspace-command-actions workspace-command-actions--compact ml-auto flex shrink-0 items-center !gap-1"
@@ -1066,19 +1083,6 @@ defineExpose({
           <RefreshCw
             class="size-3.5"
             :class="refreshing ? 'animate-spin' : ''"
-            :stroke-width="1.75"
-          />
-        </IconButton>
-        <IconButton
-          :disabled="importingProject"
-          :label="importProjectLabel"
-          class="!size-6 !rounded-[6px] !border-0 !bg-transparent !shadow-none"
-          data-testid="workspace-import-project"
-          @click="importProjectSources"
-        >
-          <FolderOpen
-            class="size-3.5"
-            :class="importingProject ? 'animate-pulse' : ''"
             :stroke-width="1.75"
           />
         </IconButton>
