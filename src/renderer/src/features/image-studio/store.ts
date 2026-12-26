@@ -76,8 +76,12 @@ export const useImageStudio = defineStore('image-studio', () => {
     return load
   }
 
-  async function run(input: ImageModelRequest): Promise<void> {
-    if (running.value) return
+  async function run(
+    input: ImageModelRequest,
+    options?: { displayPrompt?: string }
+  ): Promise<StudioImage | null> {
+    if (running.value) return null
+    const displayPrompt = options?.displayPrompt?.trim() || input.prompt
     const requestId = crypto.randomUUID()
     activeRequestId = requestId
     running.value = true
@@ -86,11 +90,11 @@ export const useImageStudio = defineStore('image-studio', () => {
     try {
       await loadLibrary()
       const output = await callApi(() => getApi().models.invokeImage({ ...input, requestId }))
-      if (activeRequestId !== requestId) return
+      if (activeRequestId !== requestId) return null
       const result = await rasterizeSvgImageResult(output, input.size)
       const work: StudioImage = {
         id: crypto.randomUUID(),
-        prompt: input.prompt,
+        prompt: displayPrompt,
         modelId: input.modelId,
         createdAt: Date.now(),
         sessionId: mediaSessions.ensure('image'),
@@ -108,18 +112,20 @@ export const useImageStudio = defineStore('image-studio', () => {
       images.value = [work, ...images.value]
       // The library keeps the gallery; the disk copy is what the user picked.
       await saveToDisk(work)
+      return work
     } catch (failure) {
       if (activeRequestId === requestId && !isImageCancelled(failure)) {
         // The failure belongs to the turn, not to the composer: the composer
         // keeps the prompt so it can be sent again.
         failedTurn.value = {
-          prompt: input.prompt,
+          prompt: displayPrompt,
           modelId: input.modelId,
           sessionId: mediaSessions.ensure('image'),
           error: getErrorMessage(failure),
           createdAt: Date.now()
         }
       }
+      return null
     } finally {
       if (activeRequestId === requestId) {
         activeRequestId = null

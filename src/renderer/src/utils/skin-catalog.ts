@@ -24,6 +24,38 @@ export const VISUAL_SKINS = {
   ropeGrok: { id: 'rope-grok', appearance: 'dark', portrait: true },
   ropeKimi: { id: 'rope-kimi', appearance: 'dark', portrait: true },
   ropeQwen: { id: 'rope-qwen', appearance: 'dark', portrait: true },
+  forgedDark: { id: 'forged-dark', appearance: 'dark', portrait: false, sceneMotion: true },
+  mingYongleSunset: {
+    id: 'ming-yongle-sunset',
+    appearance: 'light',
+    portrait: false,
+    sceneMotion: true
+  },
+  xpClassic: { id: 'xp-classic', appearance: 'light', portrait: false, sceneMotion: true },
+  mistyJiangnan: { id: 'misty-jiangnan', appearance: 'light', portrait: false, sceneMotion: true },
+  rainyRetreat: { id: 'rainy-retreat', appearance: 'dark', portrait: false, sceneMotion: true },
+  summerKonbini: { id: 'summer-konbini', appearance: 'light', portrait: false, sceneMotion: true },
+  viceCitySunset: { id: 'vice-city-sunset', appearance: 'light', portrait: false, sceneMotion: true },
+  wuxiaWanderingSwordsman: {
+    id: 'wuxia-wandering-swordsman',
+    appearance: 'light',
+    portrait: false,
+    sceneMotion: true
+  },
+  xuXiakeWandering: { id: 'xu-xiake-wandering', appearance: 'light', portrait: false, sceneMotion: true },
+  paperBirds: { id: 'paper-birds', appearance: 'light', portrait: false },
+  springOfTheGoat: {
+    id: 'spring-of-the-goat',
+    appearance: 'light',
+    portrait: false,
+    sceneMotion: true
+  },
+  snowySpringFestival: {
+    id: 'snowy-spring-festival',
+    appearance: 'light',
+    portrait: false,
+    sceneMotion: true
+  },
   christmasSnowman: { id: 'christmas-snowman', appearance: 'dark', portrait: false }
 } as const
 
@@ -31,14 +63,29 @@ export interface VisualSkin {
   id: string
   appearance: 'dark' | 'light'
   portrait: boolean
+  accent?: string
+  sceneMotion?: boolean
+  themedMenu?: boolean
   custom?: CustomSkinDescriptor
+}
+
+const installedSkins = new Map<string, VisualSkin>()
+
+/** Registers visual metadata from installed theme pack variants. */
+export function setInstalledVisualSkins(
+  entries: ReadonlyArray<{ styles: readonly string[]; skin: VisualSkin }>
+): void {
+  installedSkins.clear()
+  for (const entry of entries) {
+    for (const style of entry.styles) installedSkins.set(style, entry.skin)
+  }
 }
 
 export function getVisualSkin(style: MascotStyle): VisualSkin | undefined {
   const resolved = resolveMascotStyle(style)
   return Object.hasOwn(VISUAL_SKINS, resolved)
     ? VISUAL_SKINS[resolved as keyof typeof VISUAL_SKINS]
-    : undefined
+    : installedSkins.get(resolved)
 }
 
 let customSkinCatalog = new Map<string, CustomSkinDescriptor>()
@@ -63,10 +110,21 @@ export function getCustomVisualSkin(id: string | null | undefined): VisualSkin |
 export function getSkinAppearance(id: string | undefined): 'dark' | 'light' | undefined {
   return (
     Object.values(VISUAL_SKINS).find((skin) => skin.id === id)?.appearance ??
+    [...installedSkins.values()].find((skin) => skin.id === id)?.appearance ??
     [...customSkinCatalog.values()].find((skin) => `custom-${skin.id}` === id)?.appearance
   )
 }
 
 export function isMingDynastySkin(id: string | undefined): boolean {
   return id === 'ming-snow' || id === 'zhang-juzheng-snow' || id === 'ming-moon'
+}
+
+export function usesThemedContextMenu(id: string | undefined): boolean {
+  return (
+    isMingDynastySkin(id) ||
+    id === 'xp-classic' ||
+    Object.values(VISUAL_SKINS).some(
+      (skin) => skin.id === id && 'themedMenu' in skin && skin.themedMenu
+    )
+  )
 }

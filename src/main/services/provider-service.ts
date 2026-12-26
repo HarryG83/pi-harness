@@ -64,6 +64,21 @@ import {
   isGptImageModel,
   isImageToolModel
 } from '@shared/models/image-model'
+import {
+  DEFAULT_IMAGE_SCRIPT_ID,
+  EMPTY_SCRIPT_LIBRARY,
+  buildScriptDirectory,
+  findLibraryScript,
+  findMediaScript,
+  type MediaScriptDirectory,
+  type MediaScriptLibrary
+} from '@shared/media-scripts'
+import { mediaScriptIdSchema, mediaScriptSaveSchema } from '@shared/schemas/media-scripts'
+import {
+  MediaScriptHttpError,
+  compileMediaScript,
+  runMediaScript
+} from './media/media-script-runtime'
 import { isProtocolId } from '@shared/constants/protocols'
 import type { ProtocolId } from '@shared/constants/protocols'
 import { isVideoStudioModel } from '@shared/models/video-model'
@@ -77,6 +92,10 @@ import {
 } from '@shared/constants/provider-presets'
 import { getOfficialModelGroup, officialModelGroups } from '@shared/providers/official-model-groups'
 import { log, redactSecretText } from '../services/logger'
+import {
+  uploadReferenceImages,
+  type ReferenceImageUploader
+} from '../agent-settings/reference-image-upload'
 import {
   imageApiBaseUrl,
   normalizeProviderBaseUrl,
@@ -132,8 +151,13 @@ export class ProviderService {
   private videoProbe: ProviderServiceVideoProbe | null = null
   constructor(
     private readonly config: PiConfigService,
-    private readonly metadata: JsonStore<AppMetadata>
+    private readonly metadata: JsonStore<AppMetadata>,
+    private imageHost?: ReferenceImageUploader
   ) {}
+
+  useImageHost(imageHost: ReferenceImageUploader | undefined): void {
+    this.imageHost = imageHost
+  }
 
   useVideoProbe(probe: ProviderServiceVideoProbe): void {
     this.videoProbe = probe
@@ -1070,7 +1094,7 @@ export class ProviderService {
     return [...models.values()]
   }
 
-  /** Invoke an OpenAI-compatible Images API without exposing credentials to the renderer. */
+  /** Invoke a media call script for an image model without exposing credentials to the renderer. */
   async invokeImageModel(raw: unknown, cancellation?: AbortSignal): Promise<ImageModelResult> {
     const parsed = imageModelRequestSchema.safeParse(raw)
     if (!parsed.success) {
@@ -1092,6 +1116,9 @@ export class ProviderService {
         'ChatGPT subscription models cannot generate images. Choose an image model from a provider with an API key.'
       )
     }
+    if (input.maskImage && !gptImage) {
+      throw new ValidationError('This image model does not support edit masks')
+    }
     const provider = configured ?? accountImageProvider(input.providerKey)
 
     const apiKey = accountToken ?? (await resolveCredentialForTest(provider))
@@ -1100,14 +1127,14 @@ export class ProviderService {
     }
 
     const root = imageApiBaseUrl(provider.baseUrl)
-    let endpoint: URL
     try {
-      endpoint = new URL(`${root}/images/${input.sourceImage ? 'edits' : 'generations'}`)
-    } catch {
+      const endpoint = new URL(root)
+      if (!['http:', 'https:'].includes(endpoint.protocol)) {
+        throw new ValidationError('Base URL must use HTTP or HTTPS')
+      }
+    } catch (error) {
+      if (error instanceof ValidationError) throw error
       throw new ValidationError('Base URL must be a valid HTTP(S) URL')
-    }
-    if (!['http:', 'https:'].includes(endpoint.protocol)) {
-      throw new ValidationError('Base URL must use HTTP or HTTPS')
     }
     if (isChatImageModel(input.modelId)) {
       const image = await this.invokeSvgImageFallback(
@@ -1121,131 +1148,310 @@ export class ProviderService {
       if (!image.result) throw new ValidationError(`Image request failed for ${input.modelId}`)
       return image.result
     }
-    const imageTool = isImageToolModel(input.modelId)
-    if (imageTool) endpoint = new URL(`${root}/responses`)
 
-    const headers: Record<string, string> = { ...provider.headers }
-    setHeaderIfMissing(headers, 'Accept', 'application/json')
-    if (apiKey && provider.authHeader)
-      setHeaderIfMissing(headers, 'Authorization', `Bearer ${apiKey}`)
+    const references = collectImageReferences(input)
+    const imageMedia = await this.readImageModelConfig(input.providerKey, input.modelId)
+    const script = resolveImageScript(
+      input.modelId,
+      root,
+      imageMedia,
+      await this.mediaScriptLibrary()
+    )
 
-    const stepPlan = !gptImage && isStepPlanImageApi(root)
-    let sourceBytes: Uint8Array<ArrayBuffer> | null = null
-    if (input.sourceImage) sourceBytes = decodeImageBase64(input.sourceImage.base64)
-    // Only the official StepFun edit API takes the image as a multipart file
-    // part; every other path (including relays) carries a JSON body.
-    const multipartEdit = !imageTool && input.sourceImage && stepPlan
-    if (multipartEdit) {
-      removeHeader(headers, 'Content-Type')
-    } else {
-      setHeaderIfMissing(headers, 'Content-Type', 'application/json')
+    const sourceImages = references.map((reference) => ({
+      dataUrl: `data:${reference.mimeType};base64,${reference.base64}`,
+      mimeType: reference.mimeType,
+      fileName: reference.fileName
+    }))
+    // Hosting is applied once here, before any paid call: scripts receive the
+    // public URL where they accept one and the original data URL otherwise.
+    const hosted = await uploadReferenceImages(
+      this.imageHost,
+      references.map((reference) => ({
+        base64: reference.base64,
+        mimeType: reference.mimeType,
+        name: reference.fileName
+      }))
+    )
+    const images = sourceImages.map((image, index) => hosted?.[index] ?? image.dataUrl)
+
+    const options = {
+      ...(size ? { size } : {}),
+      ...(input.ratio ? { ratio: input.ratio } : {}),
+      ...(input.resolution ? { resolution: input.resolution } : {}),
+      ...(input.quality ? { quality: input.quality } : {}),
+      ...(input.count ? { count: input.count } : {}),
+      ...(input.background ? { background: input.background } : {}),
+      ...(input.maskImage ? { mask: `data:image/png;base64,${input.maskImage.base64}` } : {})
     }
 
     const modelTimeout = (await this.readVideoModelConfig(input.providerKey, input.modelId))
       ?.timeoutMs
-    const controller = new AbortController()
-    const unbind = bindImageCancellation(controller, cancellation)
-    const timer = setTimeout(
-      () => controller.abort(),
-      resolveMediaTimeoutMs(modelTimeout, provider.timeout)
-    )
-    let includeResponseFormat = true
-    try {
-      for (let attempt = 1; attempt <= IMAGE_REQUEST_MAX_ATTEMPTS; attempt += 1) {
-        if (cancellation?.aborted) throw imageCancelled()
-        const body = imageTool
-          ? JSON.stringify(responsesImageBody(input))
-          : input.sourceImage
-            ? createImageEditBody(input, sourceBytes!, gptImage, stepPlan, includeResponseFormat)
-            : JSON.stringify({
-                model: input.modelId,
-                prompt: input.prompt,
-                ...(size ? { size } : {}),
-                ...(input.quality && input.quality !== 'auto'
-                  ? { quality: input.quality }
-                  : {}),
-                ...(gptImage
-                  ? {}
-                  : includeResponseFormat
-                    ? { response_format: 'b64_json' }
-                    : {}),
-                ...(stepPlan ? stepPlanImageDefaults() : {})
-              })
-        const response = await fetch(endpoint, {
-          method: 'POST',
-          headers,
-          body,
-          signal: controller.signal
-        })
-        const text = await response.text()
-        if (!response.ok) {
-          const detail = summarizeErrorBody(text)
-          // A model that rejects `response_format` still renders; retry once
-          // without the field instead of failing the request.
-          if (
-            attempt === 1 &&
-            includeResponseFormat &&
-            !imageTool &&
-            !gptImage &&
-            /response_format/i.test(text)
-          ) {
-            includeResponseFormat = false
-            continue
+    const timeoutMs = resolveMediaTimeoutMs(modelTimeout, provider.timeout)
+
+    for (let attempt = 1; attempt <= IMAGE_REQUEST_MAX_ATTEMPTS; attempt += 1) {
+      if (cancellation?.aborted) throw imageCancelled()
+      try {
+        const result = await runMediaScript({
+          source: script.source,
+          capability: 'image',
+          model: input.modelId,
+          baseUrl: root,
+          prompt: input.prompt,
+          images,
+          sourceImages,
+          options,
+          runtime: {
+            headers: { ...provider.headers },
+            authHeader: provider.authHeader,
+            apiKey,
+            timeoutMs,
+            signal: cancellation,
+            imageHost: this.imageHost
           }
-          if (
-            attempt < IMAGE_REQUEST_MAX_ATTEMPTS &&
-            isRetryableImageFailure(response.status, text)
-          ) {
-            const delayMs = imageRetryDelayMs(response.headers.get('retry-after'), attempt)
+        })
+        const results = await this.collectImageResults(result, cancellation)
+        const first = results[0]!
+        log.media.info('image: generated', {
+          providerKey: input.providerKey,
+          modelId: input.modelId,
+          attempt,
+          scriptId: script.id,
+          images: results.length,
+          mimeType: first.mimeType,
+          bytes: first.bytes,
+          revisedPrompt: Boolean(first.revisedPrompt)
+        })
+        return {
+          mimeType: first.mimeType,
+          base64: first.base64,
+          revisedPrompt: first.revisedPrompt,
+          ...(results.length > 1
+            ? {
+                images: results.map((entry) => ({
+                  mimeType: entry.mimeType,
+                  base64: entry.base64,
+                  revisedPrompt: entry.revisedPrompt
+                }))
+              }
+            : {})
+        }
+      } catch (error) {
+        if (cancellation?.aborted) {
+          log.media.info('image: cancelled', {
+            providerKey: input.providerKey,
+            modelId: input.modelId
+          })
+          throw imageCancelled()
+        }
+        if ((error as Error).name === 'AbortError') {
+          log.media.warn('image: request timed out', {
+            providerKey: input.providerKey,
+            modelId: input.modelId
+          })
+          throw new ValidationError('Image request timed out')
+        }
+        if (error instanceof MediaScriptHttpError) {
+          const detail = summarizeErrorBody(error.body)
+          log.media.warn('image: provider answered with an error status', {
+            providerKey: input.providerKey,
+            modelId: input.modelId,
+            attempt,
+            httpStatus: error.status,
+            detail
+          })
+          const retryable = isRetryableImageFailure(error.status, error.body)
+          if (retryable && attempt < IMAGE_REQUEST_MAX_ATTEMPTS) {
+            const delayMs = imageRetryDelayMs(error.headers['retry-after'] ?? null, attempt)
             log.provider.warn('image request temporarily unavailable; retrying', {
-              status: response.status,
+              status: error.status,
               attempt,
               delayMs
             })
-            await waitForImageRetry(delayMs, controller.signal)
+            await waitForImageRetry(delayMs, cancellation ?? new AbortController().signal)
             continue
           }
           const attempts = attempt > 1 ? ` after ${attempt} attempts` : ''
           const message = detail
-            ? `Image request failed${attempts} (HTTP ${response.status}): ${detail}`
-            : `Image request failed${attempts} (HTTP ${response.status})`
-          if (isRetryableImageFailure(response.status, text)) throw new NetworkError(message)
+            ? `Image request failed${attempts} (HTTP ${error.status}): ${detail}`
+            : `Image request failed${attempts} (HTTP ${error.status})`
+          if (retryable) throw new NetworkError(message)
           throw new ValidationError(message)
         }
-        if (text.length > 40_000_000) throw new ValidationError('Image response is too large')
+        throw new ValidationError(
+          `Image request failed: ${redactSecretText((error as Error).message)}`
+        )
+      }
+    }
+    throw new NetworkError('Image request failed after retries')
+  }
 
-        let payload: unknown
-        try {
-          payload = JSON.parse(text)
-        } catch {
-          throw new ValidationError('Image endpoint returned invalid JSON')
-        }
-        const item = imageTool ? imageToolResultItem(payload) : imageResultItem(payload)
-        if (item.base64) {
-          const bytes = decodeImageBase64(item.base64)
-          return {
-            mimeType: resolveImageMimeType(bytes),
-            base64: item.base64,
-            revisedPrompt: item.revisedPrompt
+  /**
+   * Turns a script's image result into validated bytes: a `b64_json` string is
+   * decoded here, a `url` is downloaded (never handed to the renderer).
+   */
+  private async collectImageResults(
+    result: unknown,
+    cancellation?: AbortSignal
+  ): Promise<Array<{ mimeType: string; base64: string; revisedPrompt: string | null; bytes: number }>> {
+    const items = Array.isArray(result) ? result : [result]
+    const collected: Array<{
+      mimeType: string
+      base64: string
+      revisedPrompt: string | null
+      bytes: number
+    }> = []
+    for (const item of items) {
+      const entry =
+        typeof item === 'string'
+          ? item.startsWith('data:')
+            ? dataUrlEntry(item)
+            : { base64: null, url: item, revisedPrompt: null }
+          : item && typeof item === 'object'
+            ? {
+                base64:
+                  typeof (item as { b64_json?: unknown }).b64_json === 'string'
+                    ? (item as { b64_json: string }).b64_json
+                    : null,
+                url:
+                  typeof (item as { url?: unknown }).url === 'string'
+                    ? (item as { url: string }).url
+                    : null,
+                revisedPrompt:
+                  typeof (item as { revised_prompt?: unknown }).revised_prompt === 'string'
+                    ? (item as { revised_prompt: string }).revised_prompt
+                    : null
+              }
+            : { base64: null, url: null, revisedPrompt: null }
+      if (!entry.base64 && !entry.url) continue
+      if (entry.base64) {
+        const bytes = decodeImageBase64(entry.base64)
+        collected.push({
+          mimeType: resolveImageMimeType(bytes),
+          base64: entry.base64,
+          revisedPrompt: entry.revisedPrompt,
+          bytes: bytes.byteLength
+        })
+        continue
+      }
+      const remote = await fetchImageResult(
+        entry.url!,
+        cancellation ?? new AbortController().signal
+      )
+      collected.push({
+        mimeType: remote.mimeType,
+        base64: remote.base64,
+        revisedPrompt: entry.revisedPrompt,
+        bytes: Math.floor((remote.base64.length * 3) / 4)
+      })
+    }
+    if (!collected.length) throw new ValidationError('Image endpoint returned no image data')
+    return collected
+  }
+
+  /** The media call script library shared by every image and video model. */
+  async listMediaScripts(): Promise<MediaScriptDirectory> {
+    return buildScriptDirectory(await this.mediaScriptLibrary())
+  }
+
+  /** Create or replace one custom script; builtin ids are reserved. */
+  async saveMediaScript(raw: unknown): Promise<MediaScriptDirectory> {
+    const parsed = mediaScriptSaveSchema.safeParse(raw)
+    if (!parsed.success) {
+      throw new ValidationError('Invalid media script', { issues: parsed.error.issues })
+    }
+    const script = parsed.data
+    if (findMediaScript(script.id)) {
+      throw new ValidationError(
+        `${script.id} is a builtin script id; choose a new id for a custom script.`
+      )
+    }
+    try {
+      compileMediaScript(script.source)
+    } catch (error) {
+      throw new ValidationError(`The script source is invalid: ${(error as Error).message}`)
+    }
+    await this.metadata.mutate({
+      apply: (meta) => {
+        const current = meta.mediaScripts ?? EMPTY_SCRIPT_LIBRARY
+        return {
+          ...meta,
+          mediaScripts: {
+            scripts: [...current.scripts.filter((entry) => entry.id !== script.id), script],
+            removedBuiltinIds: current.removedBuiltinIds
           }
         }
-        if (!item.url) throw new ValidationError('Image endpoint returned no image data')
-        const remote = await fetchImageResult(item.url, controller.signal)
-        return { ...remote, revisedPrompt: item.revisedPrompt }
       }
-      throw new NetworkError('Image request failed after retries')
-    } catch (error) {
-      if (cancellation?.aborted) throw imageCancelled()
-      if ((error as Error).name === 'AbortError')
-        throw new ValidationError('Image request timed out')
-      if (error instanceof ValidationError || error instanceof NetworkError) throw error
-      throw new ValidationError(
-        `Image request failed: ${redactSecretText((error as Error).message)}`
-      )
-    } finally {
-      clearTimeout(timer)
-      unbind()
-    }
+    })
+    return this.listMediaScripts()
+  }
+
+  /** Remove a custom script, or hide a builtin one (restorable). */
+  async removeMediaScript(raw: unknown): Promise<MediaScriptDirectory> {
+    const id = mediaScriptIdSchema.parse(raw)
+    const builtin = findMediaScript(id)
+    await this.metadata.mutate({
+      apply: (meta) => {
+        const current = meta.mediaScripts ?? EMPTY_SCRIPT_LIBRARY
+        if (builtin) {
+          return {
+            ...meta,
+            mediaScripts: {
+              scripts: current.scripts,
+              removedBuiltinIds: [...new Set([...current.removedBuiltinIds, id])]
+            }
+          }
+        }
+        return {
+          ...meta,
+          mediaScripts: {
+            scripts: current.scripts.filter((entry) => entry.id !== id),
+            removedBuiltinIds: current.removedBuiltinIds
+          }
+        }
+      }
+    })
+    return this.listMediaScripts()
+  }
+
+  /** Show a hidden builtin script again. */
+  async restoreMediaScript(raw: unknown): Promise<MediaScriptDirectory> {
+    const id = mediaScriptIdSchema.parse(raw)
+    await this.metadata.mutate({
+      apply: (meta) => {
+        const current = meta.mediaScripts ?? EMPTY_SCRIPT_LIBRARY
+        return {
+          ...meta,
+          mediaScripts: {
+            scripts: current.scripts,
+            removedBuiltinIds: current.removedBuiltinIds.filter((entry) => entry !== id)
+          }
+        }
+      }
+    })
+    return this.listMediaScripts()
+  }
+
+  private async mediaScriptLibrary(): Promise<MediaScriptLibrary> {
+    return (await this.metadata.read()).mediaScripts ?? EMPTY_SCRIPT_LIBRARY
+  }
+
+  /** The per-model image script choice from the models.json `image` block. */
+  async readImageModelConfig(
+    providerKey: string,
+    modelId: string
+  ): Promise<{ scriptId?: string; script?: string } | undefined> {
+    if (!providerKey || !modelId) return undefined
+    const { models } = await this.config.read()
+    const entry = models.providers[providerKey]?.models?.find((model) => model.id === modelId)
+    const block = entry?.image
+    if (!block || typeof block !== 'object' || Array.isArray(block)) return undefined
+    const record = block as { scriptId?: unknown; script?: unknown }
+    const media: { scriptId?: string; script?: string } = {}
+    if (typeof record.scriptId === 'string' && record.scriptId.trim())
+      media.scriptId = record.scriptId.trim()
+    if (typeof record.script === 'string' && record.script.trim()) media.script = record.script
+    return Object.keys(media).length ? media : undefined
   }
 
   private async invokeSvgImageFallback(
@@ -1622,76 +1828,6 @@ const IMAGE_REQUEST_MAX_ATTEMPTS = 4
 const IMAGE_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const
 const MAX_IMAGE_RETRY_AFTER_MS = 15_000
 
-function createImageEditBody(
-  input: {
-    modelId: string
-    prompt: string
-    size?: string
-    quality?: string
-    sourceImage?: { mimeType: string; base64: string; fileName: string }
-  },
-  bytes: Uint8Array<ArrayBuffer>,
-  gptImage: boolean,
-  stepPlan: boolean,
-  includeResponseFormat: boolean
-): string | FormData {
-  if (stepPlan) {
-    // The official StepFun edit API takes the image as an uploaded file part.
-    const form = new FormData()
-    form.set('model', input.modelId)
-    form.set('prompt', input.prompt)
-    form.set(
-      'image',
-      new Blob([bytes], { type: input.sourceImage!.mimeType }),
-      input.sourceImage!.fileName
-    )
-    if (includeResponseFormat) form.set('response_format', 'b64_json')
-    for (const [key, value] of Object.entries(stepPlanImageDefaults())) {
-      form.set(key, String(value))
-    }
-    return form
-  }
-  // Relays take the reference the same way the OpenAI JSON shape does: a data
-  // URL passes through the proxy instead of a multipart file part.
-  const body: Record<string, unknown> = {
-    model: input.modelId,
-    prompt: input.prompt,
-    images: [
-      { image_url: `data:${input.sourceImage!.mimeType};base64,${input.sourceImage!.base64}` }
-    ]
-  }
-  if (input.size) body.size = input.size
-  if (input.quality && input.quality !== 'auto') body.quality = input.quality
-  if (!gptImage && includeResponseFormat) body.response_format = 'b64_json'
-  return JSON.stringify(body)
-}
-
-function isStepPlanImageApi(root: string): boolean {
-  try {
-    const url = new URL(root)
-    return (
-      url.hostname.toLowerCase() === 'api.stepfun.com' &&
-      url.pathname.replace(/\/+$/, '') === '/step_plan/v1'
-    )
-  } catch {
-    return false
-  }
-}
-
-function stepPlanImageDefaults(): {
-  cfg_scale: number
-  steps: number
-  seed: number
-  text_mode: boolean
-} {
-  return {
-    cfg_scale: 1,
-    steps: 8,
-    seed: 1,
-    text_mode: false
-  }
-}
-
 function isRetryableImageFailure(status: number, body: string): boolean {
   if (![429, 500, 502, 503, 504].includes(status)) return false
   if (status !== 429) return true
@@ -1745,55 +1881,6 @@ function removeHeader(headers: Record<string, string>, name: string): void {
   if (key) delete headers[key]
 }
 
-function responsesImageBody(input: {
-  modelId: string
-  prompt: string
-  sourceImage?: { mimeType: string; base64: string }
-}): Record<string, unknown> {
-  const tool = {
-    model: input.modelId,
-    tools: [{ type: 'image_generation' }],
-    tool_choice: { type: 'image_generation' }
-  }
-  if (!input.sourceImage) return { ...tool, input: input.prompt }
-  return {
-    ...tool,
-    input: [
-      {
-        role: 'user',
-        content: [
-          { type: 'input_text', text: input.prompt },
-          {
-            type: 'input_image',
-            image_url: `data:${input.sourceImage.mimeType};base64,${input.sourceImage.base64}`
-          }
-        ]
-      }
-    ]
-  }
-}
-
-function imageToolResultItem(payload: unknown): {
-  base64: string | null
-  url: string | null
-  revisedPrompt: string | null
-} {
-  const output = asRecord(payload)?.output
-  if (!Array.isArray(output)) return { base64: null, url: null, revisedPrompt: null }
-  for (const entry of output) {
-    const item = asRecord(entry)
-    if (item?.type !== 'image_generation_call' || typeof item.result !== 'string' || !item.result) {
-      continue
-    }
-    return {
-      base64: item.result,
-      url: null,
-      revisedPrompt: typeof item.revised_prompt === 'string' ? item.revised_prompt : null
-    }
-  }
-  return { base64: null, url: null, revisedPrompt: null }
-}
-
 function imageCancelled(): ValidationError {
   return new ValidationError('Image generation cancelled', { cancelled: true })
 }
@@ -1811,25 +1898,6 @@ function bindImageCancellation(controller: AbortController, cancellation?: Abort
 
 function imageFailure(modelId: string, reason: string): string {
   return `Image request failed for ${modelId}: ${reason}`
-}
-
-function imageResultItem(payload: unknown): {
-  base64: string | null
-  url: string | null
-  revisedPrompt: string | null
-} {
-  const first = Array.isArray((payload as { data?: unknown })?.data)
-    ? (payload as { data: unknown[] }).data[0]
-    : null
-  if (!first || typeof first !== 'object') {
-    return { base64: null, url: null, revisedPrompt: null }
-  }
-  const item = first as Record<string, unknown>
-  return {
-    base64: typeof item.b64_json === 'string' ? item.b64_json : null,
-    url: typeof item.url === 'string' ? item.url : null,
-    revisedPrompt: typeof item.revised_prompt === 'string' ? item.revised_prompt : null
-  }
 }
 
 async function fetchImageResult(
@@ -1860,6 +1928,65 @@ async function fetchImageResult(
     mimeType: resolveImageMimeType(bytes, response.headers.get('content-type')),
     base64: Buffer.from(bytes).toString('base64')
   }
+}
+
+/** `sourceImage` (older single reference) + `images` (list form) in input order. */
+function collectImageReferences(input: {
+  sourceImage?: { mimeType: string; base64: string; fileName: string }
+  images?: Array<{ mimeType: string; base64: string; fileName: string }>
+}): Array<{ mimeType: string; base64: string; fileName: string }> {
+  const references: Array<{ mimeType: string; base64: string; fileName: string }> = []
+  if (input.sourceImage) references.push(input.sourceImage)
+  for (const image of input.images ?? []) references.push(image)
+  return references
+}
+
+/**
+ * Which image script a model uses. An explicit `image.scriptId` (or a custom
+ * source) wins; otherwise the model id and endpoint pick the vendor shape so
+ * existing models keep the request they had before scripts existed.
+ */
+export function resolveImageScript(
+  modelId: string,
+  baseUrl: string,
+  media?: { scriptId?: string; script?: string },
+  library?: MediaScriptLibrary
+): { id: string; source: string } {
+  const custom = media?.script?.trim()
+  if (media?.scriptId) {
+    const entry = findLibraryScript(media.scriptId, 'image', library)
+    if (!entry && !custom)
+      throw new ValidationError(
+        `This model is set to the "${media.scriptId}" image script, which this build does not provide. Choose an image script in its media settings.`
+      )
+    return { id: media.scriptId, source: custom || entry!.source }
+  }
+  const id = inferImageScriptId(modelId, baseUrl)
+  const entry = findLibraryScript(id, 'image', library) ?? findMediaScript(id, 'image')
+  return { id, source: custom || entry!.source }
+}
+
+function inferImageScriptId(modelId: string, baseUrl: string): string {
+  if (isImageToolModel(modelId)) return 'openai-responses-image'
+  let host = ''
+  try {
+    host = new URL(baseUrl).hostname.toLowerCase()
+  } catch {
+    // An unparsable base URL is reported by the caller; no host means no inference.
+  }
+  if (/(?:^|\.)googleapis\.com$/.test(host) && /gemini|imagen/i.test(modelId)) return 'gemini-image'
+  if (/(?:^|\.)x\.ai$/.test(host) && /grok/i.test(modelId)) return 'grok-image'
+  return DEFAULT_IMAGE_SCRIPT_ID
+}
+
+/** One `data:<mime>;base64,...` item returned by a script. */
+function dataUrlEntry(value: string): {
+  base64: string | null
+  url: string | null
+  revisedPrompt: string | null
+} {
+  const match = /^data:[^;,]+;base64,(.*)$/s.exec(value)
+  return { base64: match?.[1] ?? null, url: null, revisedPrompt: null }
 }
 
 async function resolveDiscoveryCredential(

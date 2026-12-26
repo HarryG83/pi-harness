@@ -2,7 +2,12 @@ import type { MediaSettings } from '../ipc/api-types'
 
 export const MAX_MEDIA_FOLDER_LENGTH = 512
 
-export const DEFAULT_MEDIA_SETTINGS: MediaSettings = { videoFolder: '', imageFolder: '' }
+export const DEFAULT_MEDIA_SETTINGS: MediaSettings = {
+  videoFolder: '',
+  imageFolder: '',
+  defaultImageModel: '',
+  defaultVideoModel: ''
+}
 
 /**
  * Media output locations live in Pi-Harness's own settings file. A blank value
@@ -14,8 +19,18 @@ export function normalizeMediaSettings(value: unknown): MediaSettings {
   const record = value as Record<string, unknown>
   return {
     videoFolder: normalizeFolder(record.videoFolder),
-    imageFolder: normalizeFolder(record.imageFolder)
+    imageFolder: normalizeFolder(record.imageFolder),
+    defaultImageModel: normalizeModelRef(record.defaultImageModel),
+    defaultVideoModel: normalizeModelRef(record.defaultVideoModel)
   }
+}
+
+/** A default model reference: `providerKey::modelId` (or an account option id). */
+function normalizeModelRef(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  const value = raw.trim().slice(0, MAX_MEDIA_FOLDER_LENGTH)
+  if (!value || value.includes('\0')) return ''
+  return value
 }
 
 function normalizeFolder(raw: unknown): string {

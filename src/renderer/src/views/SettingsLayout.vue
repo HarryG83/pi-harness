@@ -12,6 +12,7 @@ import {
   Server,
   AppWindow,
   Archive,
+  CloudUpload,
   Code2,
   Eraser,
   FileCode2,
@@ -78,6 +79,12 @@ const menuItems = computed(() => {
     },
     { id: 'subagents', to: '/settings/subagents', label: t('agentSettings.subagents'), icon: Bot },
     { id: 'remote', to: '/settings/remote', label: t('agentSettings.remote'), icon: Globe },
+    {
+      id: 'image-host',
+      to: '/settings/image-host',
+      label: t('settings.imageHost'),
+      icon: CloudUpload
+    },
     { id: 'nav', to: '/settings/nav', label: t('settings.navOrder'), icon: PanelLeft },
     { id: 'mascot', to: '/settings/mascot', label: t('settings.mascot'), icon: Sparkles },
     {
@@ -131,7 +138,7 @@ const menuItems = computed(() => {
 const groups = computed(() => {
   const ids: Record<string, string[]> = {
     preferences: ['general', 'ai', 'voice', 'shortcuts', 'nav', 'mascot', 'desktop-pet', 'market'],
-    agents: ['instructions', 'mcp', 'web-search', 'subagents'],
+    agents: ['instructions', 'mcp', 'web-search', 'image-host', 'subagents'],
     workspace: ['overview', 'workspace', 'session-cleanup'],
     system: ['remote', 'config', 'paths', 'backup', 'diagnostics', 'about', 'developer']
   }

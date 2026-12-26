@@ -106,6 +106,11 @@ export function appGeneratedMediaPath(kind: 'image' | 'video'): string {
   return path.join(userData(), 'generate', kind)
 }
 
+/** Workspace directory owned by the embedded free canvas workbench. */
+export function freeCanvasDataDir(): string {
+  return path.join(userData(), 'free-canvas')
+}
+
 /** Pi-Harness metadata file (Electron userData). */
 export function appMetadataPath(): string {
   return path.join(userData(), 'metadata.json')

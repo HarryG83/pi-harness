@@ -15,6 +15,7 @@ import BackupSettingsSection from '@renderer/components/settings/BackupSettingsS
 import DeveloperSettingsSection from '@renderer/components/settings/DeveloperSettingsSection.vue'
 import AboutSettingsSection from '@renderer/components/settings/AboutSettingsSection.vue'
 import MarketSettingsSection from '@renderer/components/settings/MarketSettingsSection.vue'
+import ImageHostSettingsSection from '@renderer/components/settings/ImageHostSettingsSection.vue'
 import { useSettingsDraft } from '@renderer/components/settings/useSettingsDraft'
 import { SETTINGS_DRAFT_KEY } from '@renderer/components/settings/draft-key'
 import { MASCOT_ENABLED } from '@shared/feature-flags'
@@ -28,6 +29,7 @@ provide(SETTINGS_DRAFT_KEY, draft)
 
 const SETTINGS_SECTIONS_ALL = [
   'general',
+  'image-host',
   'nav',
   'mascot',
   'desktop-pet',
@@ -64,6 +66,8 @@ const sectionTitle = computed(() => {
   switch (section.value) {
     case 'general':
       return t('settings.general')
+    case 'image-host':
+      return t('settings.imageHost')
     case 'nav':
       return t('settings.navOrder')
     case 'mascot':
@@ -93,6 +97,8 @@ const sectionSubtitle = computed(() => {
   switch (section.value) {
     case 'general':
       return t('settings.sectionGeneralHint')
+    case 'image-host':
+      return t('settings.sectionImageHostHint')
     case 'nav':
       return t('settings.sectionNavHint')
     case 'mascot':
@@ -166,6 +172,7 @@ onMounted(() => {
           "
         >
           <GeneralSettingsSection v-if="section === 'general'" />
+          <ImageHostSettingsSection v-else-if="section === 'image-host'" />
           <NavSettingsSection v-else-if="section === 'nav'" />
           <MascotSettingsSection v-else-if="section === 'mascot'" />
           <DesktopPetSettingsSection v-else-if="MASCOT_ENABLED && section === 'desktop-pet'" />

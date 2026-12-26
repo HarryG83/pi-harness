@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest'
+import { findMediaScript } from '@shared/media-scripts'
+import { validateMediaScript } from '../media/media-script-runtime'
 import { resolveVideoParameters, validateVideoParameters } from './video-parameters'
+
+async function validateScript(id: string, extra: Record<string, unknown>): Promise<string[]> {
+  const script = findMediaScript(id, 'video')
+  if (!script) throw new Error('missing script ' + id)
+  return await validateMediaScript({
+    source: script.source,
+    capability: 'video',
+    model: 'test-model',
+    baseUrl: 'https://relay.test/v1',
+    prompt: 'a prompt',
+    ...extra,
+    runtime: {}
+  })
+}
 
 describe('resolveVideoParameters', () => {
   it('applies defaults, then model overrides, then call arguments', () => {
@@ -51,8 +67,7 @@ describe('validateVideoParameters', () => {
 
   it('refuses an i2v call on a model declared t2v-only', () => {
     expect(
-      validateVideoParameters({
-        protocol: 'dashscope',
+      validateVideoParameters({
         mode: 'i2v',
         capabilities,
         values: {}
@@ -66,16 +81,14 @@ describe('validateVideoParameters', () => {
     // DashScope's wan models used to be the only shape that refused these; with
     // the format gone the router forwards them and the model decides.
     expect(
-      validateVideoParameters({
-        protocol: 'dashscope',
+      validateVideoParameters({
         mode: 'i2v',
         capabilities: { t2v: true, i2v: true },
         values: { generateAudio: true, resolution: '720p' }
       })
     ).toEqual([])
     expect(
-      validateVideoParameters({
-        protocol: 'volcengine',
+      validateVideoParameters({
         mode: 't2v',
         capabilities,
         values: { size: '16:9' }
@@ -83,46 +96,27 @@ describe('validateVideoParameters', () => {
     ).toEqual([])
   })
 
-  it('refuses text-to-video on the Stability image-only API', () => {
-    expect(
-      validateVideoParameters({
-        protocol: 'stability',
-        mode: 't2v',
-        capabilities: { t2v: true, i2v: true },
-        values: {}
-      })
-    ).toEqual([
+  it('leaves vendor parameter rules to the call script', () => {
+    // The Stability API only animates a frame; the rule lives in its script.
+    return expect(validateScript('stability', { images: [] })).resolves.toEqual([
       'The Stability video API only animates a source image; text-to-video is unavailable.'
     ])
   })
 
-  it('refuses a combined resolution and aspectRatio on openai-videos', () => {
-    expect(
-      validateVideoParameters({
-        protocol: 'openai-videos',
-        mode: 't2v',
-        capabilities,
-        values: { resolution: '720p', aspectRatio: '16:9' }
-      })
-    ).toEqual([
+  it('refuses a combined resolution and aspectRatio only where the script says so', async () => {
+    await expect(
+      validateScript('openai-videos', { options: { resolution: '720p', ratio: '16:9' } })
+    ).resolves.toEqual([
       'resolution and aspectRatio cannot both be sent to openai-videos; send one of them or an explicit size'
     ])
-    // The vendor protocols map both fields independently, so the same
-    // combination stays valid there.
-    expect(
-      validateVideoParameters({
-        protocol: 'dashscope',
-        mode: 't2v',
-        capabilities,
-        values: { resolution: '720p', aspectRatio: '16:9' }
-      })
-    ).toEqual([])
+    // Vendor scripts map both fields independently, so the same combination stays valid there.
+    await expect(
+      validateScript('dashscope', { options: { resolution: '720p', ratio: '16:9' } })
+    ).resolves.toEqual([])
   })
-
   it('checks the values a model declares instead of a shared range', () => {
     expect(
-      validateVideoParameters({
-        protocol: 'openai-videos',
+      validateVideoParameters({
         mode: 't2v',
         capabilities: { t2v: true, i2v: false },
         values: { duration: 8 },
@@ -130,8 +124,7 @@ describe('validateVideoParameters', () => {
       })
     ).toEqual(['duration must be one of 30 for this model'])
     expect(
-      validateVideoParameters({
-        protocol: 'openai-videos',
+      validateVideoParameters({
         mode: 't2v',
         capabilities: { t2v: true, i2v: false },
         values: { duration: 30 },
@@ -139,8 +132,7 @@ describe('validateVideoParameters', () => {
       })
     ).toEqual([])
     expect(
-      validateVideoParameters({
-        protocol: 'openai-videos',
+      validateVideoParameters({
         mode: 't2v',
         capabilities: { t2v: true, i2v: false },
         values: { duration: 20 },
@@ -155,8 +147,7 @@ describe('validateVideoParameters', () => {
       resolution: { values: ['480p'] }
     }
     expect(
-      validateVideoParameters({
-        protocol: 'dashscope',
+      validateVideoParameters({
         mode: 't2v',
         capabilities: { t2v: true, i2v: false },
         values: { aspectRatio: '21:9', resolution: '1080p' },
@@ -167,8 +158,7 @@ describe('validateVideoParameters', () => {
       'aspectRatio must be one of 16:9, 9:16 for this model'
     ])
     expect(
-      validateVideoParameters({
-        protocol: 'dashscope',
+      validateVideoParameters({
         mode: 't2v',
         capabilities: { t2v: true, i2v: false },
         values: { aspectRatio: '9:16', resolution: '480P' },

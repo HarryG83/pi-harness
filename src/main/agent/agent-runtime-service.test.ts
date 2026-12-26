@@ -605,6 +605,260 @@ describe('AgentRuntimeService', () => {
     )
   })
 
+  it('uploads attached chat images and sends their hosted URLs to the provider', async () => {
+    const inner = createAgentSession(createSessionManager())
+    const model = {
+      id: 'multimodal',
+      provider: 'provider',
+      api: 'openai-completions',
+      input: ['text', 'image']
+    }
+    Object.assign(inner, {
+      model,
+      modelRuntime: {
+        refresh: vi.fn(async () => undefined),
+        getModel: () => model
+      }
+    })
+    const imageHost = {
+      settings: vi.fn(async () => ({ enabled: true })),
+      upload: vi.fn(async () => ({ url: 'https://cdn.test/image-1.png', key: 'image-1', bytes: 3 }))
+    }
+    let outgoingPayload: unknown
+    inner.prompt = vi.fn(async (_message: string, options?: Record<string, unknown>) => {
+      outgoingPayload = await inner.agent.onPayload?.(
+        {
+          messages: [
+            {
+              role: 'user',
+              content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }]
+            }
+          ]
+        },
+        inner.model!
+      )
+      const preflightResult = options?.preflightResult as
+        ((disposition: string) => void) | undefined
+      preflightResult?.('started')
+    })
+
+    await new AgentSessionWrapper(
+      inner,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      imageHost as never
+    ).send({
+      type: 'prompt',
+      message: 'describe the picture',
+      images: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }]
+    })
+
+    expect(imageHost.upload).toHaveBeenCalledWith({
+      base64: 'AAAA',
+      mimeType: 'image/png',
+      name: 'image-1'
+    })
+    expect(outgoingPayload).toEqual({
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'image_url', image_url: { url: 'https://cdn.test/image-1.png' } }]
+        }
+      ]
+    })
+  })
+
+  it('rejects image prompts when the enabled image host upload fails', async () => {
+    const inner = createAgentSession(createSessionManager())
+    const model = { id: 'multimodal', provider: 'provider', input: ['text', 'image'] }
+    Object.assign(inner, {
+      model,
+      modelRuntime: {
+        refresh: vi.fn(async () => undefined),
+        getModel: () => model
+      }
+    })
+    const imageHost = {
+      settings: vi.fn(async () => ({ enabled: true })),
+      upload: vi.fn(async () => {
+        throw new Error('upload denied')
+      })
+    }
+
+    await expect(
+      new AgentSessionWrapper(
+        inner,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        imageHost as never
+      ).send({
+        type: 'prompt',
+        message: 'describe the picture',
+        images: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }]
+      })
+    ).rejects.toThrow('upload denied')
+    expect(inner.prompt).not.toHaveBeenCalled()
+  })
+
+  it('uploads the Pi-normalized chat image and sends its hosted URL', async () => {
+    const inner = createAgentSession(createSessionManager())
+    const model = {
+      id: 'multimodal',
+      provider: 'provider',
+      api: 'openai-completions',
+      input: ['text', 'image'],
+      inputLimits: { images: { resize: { maxWidth: 1000 } } }
+    }
+    Object.assign(inner, {
+      model,
+      modelRuntime: {
+        refresh: vi.fn(async () => undefined),
+        getModel: () => model
+      },
+      settingsManager: {
+        getBlockImages: () => false,
+        getCompactionReserveTokens: () => 16_384,
+        applyOverrides: () => undefined,
+        getImageAutoResize: () => true
+      }
+    })
+    const resizeImage = vi.fn(async () => ({
+      data: 'BBBB',
+      mimeType: 'image/png',
+      originalWidth: 2400,
+      originalHeight: 1200,
+      width: 1000,
+      height: 500,
+      wasResized: true
+    }))
+    loadPiCodingAgent.mockResolvedValue(fakeSdk({ resizeImage }))
+    const imageHost = {
+      settings: vi.fn(async () => ({ enabled: true })),
+      upload: vi.fn(async () => ({
+        url: 'https://cdn.test/image-1.png',
+        key: 'image-1',
+        bytes: 3
+      }))
+    }
+    let outgoingPayload: unknown
+    inner.prompt = vi.fn(async (_message: string, options?: Record<string, unknown>) => {
+      outgoingPayload = await inner.agent.onPayload?.(
+        {
+          messages: [
+            {
+              role: 'user',
+              content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,BBBB' } }]
+            }
+          ]
+        },
+        inner.model!
+      )
+      const preflightResult = options?.preflightResult as
+        ((disposition: string) => void) | undefined
+      preflightResult?.('started')
+    })
+
+    await new AgentSessionWrapper(
+      inner,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      imageHost as never
+    ).send({
+      type: 'prompt',
+      message: 'describe the resized picture',
+      images: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }]
+    })
+
+    expect(resizeImage).toHaveBeenCalledWith(Buffer.from('AAAA', 'base64'), 'image/png', {
+      maxWidth: 1000
+    })
+    expect(imageHost.upload).toHaveBeenCalledTimes(1)
+    expect(imageHost.upload).toHaveBeenCalledWith({
+      base64: 'BBBB',
+      mimeType: 'image/png',
+      name: 'image-1'
+    })
+    expect(outgoingPayload).toEqual({
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'image_url', image_url: { url: 'https://cdn.test/image-1.png' } }]
+        }
+      ]
+    })
+  })
+
+  it('uploads unmatched outgoing payload images as-is instead of sending base64', async () => {
+    loadPiCodingAgent.mockResolvedValue(fakeSdk({}))
+    const inner = createAgentSession(createSessionManager())
+    const model = {
+      id: 'multimodal',
+      provider: 'provider',
+      api: 'openai-completions',
+      input: ['text', 'image']
+    }
+    Object.assign(inner, {
+      model,
+      modelRuntime: {
+        refresh: vi.fn(async () => undefined),
+        getModel: () => model
+      }
+    })
+    const imageHost = {
+      settings: vi.fn(async () => ({ enabled: true })),
+      upload: vi
+        .fn()
+        .mockResolvedValueOnce({ url: 'https://cdn.test/old.png', key: 'old', bytes: 1 })
+        .mockResolvedValueOnce({ url: 'https://cdn.test/new.png', key: 'new', bytes: 1 })
+    }
+    let outgoingPayload: unknown
+    inner.prompt = vi.fn(async (_message: string, options?: Record<string, unknown>) => {
+      outgoingPayload = await inner.agent.onPayload?.(
+        {
+          messages: [
+            {
+              role: 'user',
+              content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,NEW!' } }]
+            }
+          ]
+        },
+        inner.model!
+      )
+      const preflightResult = options?.preflightResult as
+        ((disposition: string) => void) | undefined
+      preflightResult?.('started')
+    })
+
+    await new AgentSessionWrapper(
+      inner,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      imageHost as never
+    ).send({
+      type: 'prompt',
+      message: 'look at history',
+      images: [{ type: 'image', data: 'T0xE', mimeType: 'image/png' }]
+    })
+
+    expect(imageHost.upload).toHaveBeenCalledTimes(2)
+    expect(outgoingPayload).toEqual({
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'image_url', image_url: { url: 'https://cdn.test/new.png' } }]
+        }
+      ]
+    })
+  })
+
   it('rejects image prompts when Pi image input is globally disabled', async () => {
     const inner = createAgentSession(createSessionManager())
     Object.assign(inner, { settingsManager: { getBlockImages: () => true } })

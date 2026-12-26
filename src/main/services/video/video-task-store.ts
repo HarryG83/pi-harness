@@ -16,7 +16,6 @@ import type {
   VideoMode,
   VideoNextAction,
   VideoOutputTarget,
-  VideoProtocolId,
   VideoTaskStatus,
   VideoSubmitShape,
   VideoUpstreamStatus,
@@ -34,7 +33,15 @@ export interface VideoTaskRecord {
   mode: VideoMode
   /** Route shape needed to poll again after a restart. */
   route: {
-    protocol: VideoProtocolId
+    /** Script id that ran the call; legacy records carry their protocol here. */
+    protocol: string
+    /** Explicit script id on new records (same value as `protocol` for builtin scripts). */
+    scriptId?: string
+    /**
+     * Custom script source, stored only when the model replaced the builtin
+     * script: polling then keeps the shape the task was submitted with.
+     */
+    script?: string
     customJson?: VideoCustomJsonConfig
     /** How the create request carried the reference image (`openai-videos`). */
     openaiReference?: OpenAiVideoReferenceForm
@@ -207,7 +214,16 @@ export class VideoTaskStore {
 }
 
 function assertNoSecrets(record: VideoTaskRecord): void {
-  const serialized = JSON.stringify({ ...record, fingerprint: '', operationId: '' })
+  // A custom script source is code, not data: it legitimately mentions
+  // `Authorization` and `token` identifier names, so only the rest of the
+  // record is scanned. Credentials never appear in any other field.
+  const { script: _script, ...route } = record.route
+  const serialized = JSON.stringify({
+    ...record,
+    route,
+    fingerprint: '',
+    operationId: ''
+  })
   for (const pattern of FORBIDDEN) {
     if (pattern.test(serialized)) {
       throw new VideoTaskStoreError(

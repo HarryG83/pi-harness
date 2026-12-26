@@ -12,9 +12,14 @@ describe('mascot styles', () => {
   it('defaults to no mascot', () => {
     expect(DEFAULT_MASCOT_STYLE).toBe('none')
     expect(normalizeMascotStyle(undefined)).toBe('none')
-    expect(normalizeMascotStyle('unknown')).toBe('none')
-    expect(normalizeMascotStyle('longhair')).toBe('none')
+    expect(normalizeMascotStyle('1bad')).toBe('none')
+    expect(normalizeMascotStyle('has-dash')).toBe('none')
+    expect(normalizeMascotStyle('x'.repeat(65))).toBe('none')
     expect(normalizeMascotStyle('wallpaperEngine')).toBe('ropeDeepseek')
+  })
+
+  it('accepts installed theme pack variant ids', () => {
+    expect(normalizeMascotStyle('sakuraDream')).toBe('sakuraDream')
   })
 
   it('accepts every supported style', () => {

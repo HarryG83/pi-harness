@@ -42,3 +42,33 @@ describe('logger secret redaction', () => {
     expect(JSON.stringify(output)).not.toContain('plain-secret')
   })
 })
+
+describe('logger main log file', () => {
+  it('writes redacted lines to the installed log file and flushes them', async () => {
+    const { mkdtemp, readFile, rm } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const path = await import('node:path')
+    const dir = await mkdtemp(path.join(tmpdir(), 'pi-harness-log-'))
+    const file = path.join(dir, 'logs', 'main.log')
+    try {
+      const { flushLogFile, log, setLogFilePath } = await import('./logger')
+      setLogFilePath(file)
+      log.media.info('image: request started', { providerKey: 'openai', modelId: 'gpt-image-1' })
+      log.media.warn('image: provider answered with an error status', {
+        httpStatus: 401,
+        detail: 'Bearer sk-live-secretvalue'
+      })
+      log.prompt.warn('prompt output rejected', { reason: 'JSON parse failed', raw: 'not json' })
+      await flushLogFile()
+      const content = await readFile(file, 'utf8')
+      expect(content).toContain('[media] image: request started')
+      expect(content).toContain('[prompt-studio] prompt output rejected')
+      expect(content).toContain('JSON parse failed')
+      expect(content).not.toContain('sk-live-secretvalue')
+    } finally {
+      const { setLogFilePath } = await import('./logger')
+      setLogFilePath(null)
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})

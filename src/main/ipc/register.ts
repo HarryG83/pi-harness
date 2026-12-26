@@ -1,5 +1,6 @@
 import { registerImageRequests } from './register-image-requests'
 import { registerMediaOutputRequests } from './register-media-output'
+import { registerMediaScriptRequests } from './register-media-scripts'
 import { registerVideoRequests } from './register-video-requests'
 import { registerPromptStudioRequests } from './register-prompt-studio'
 import type { VideoService } from '../services/video/video-service'
@@ -109,6 +110,7 @@ import {
   isMascotUnlockAnswer,
   normalizeMascotStyle
 } from '@shared/constants/mascot'
+import { scenePreferencesSchema } from '@shared/market/theme-scene'
 import { installAppMenu } from '../window/app-menu'
 import { normalizeNavOrder } from '@shared/constants/navigation'
 import { normalizeAppTheme, themeAppearance } from '@shared/constants/theme'
@@ -157,6 +159,8 @@ import { registerUniversalIpc } from './register-universal'
 import { registerIntelligenceIpc } from './register-intelligence'
 import type { ProjectIntelligenceService } from '../intelligence/service'
 import type { ArchitectureViewer } from '../intelligence/viewer'
+import type { FreeCanvasService } from '../free-canvas/free-canvas-service'
+import { registerFreeCanvasIpc } from './register-free-canvas'
 import type { UniversalSessionService } from '../universal/service'
 import type { UniversalHandoffService } from '../universal/handoff'
 import type { CelebrationGiftService } from '../services/celebration-gift-service'
@@ -168,6 +172,7 @@ export interface Services {
   runtimes: RuntimeManager
   intelligence: ProjectIntelligenceService
   architectureViewer: ArchitectureViewer
+  freeCanvas: FreeCanvasService
   universal: UniversalSessionService
   universalHandoff: UniversalHandoffService
   celebrationGift: CelebrationGiftService
@@ -178,6 +183,7 @@ export interface Services {
   /** Web search settings, shared with the agent's harness_web_search tool. Set by registerIpc(). */
   webSearch?: import('../agent-settings/web-search-service').WebSearchSettingsService
   providers: ProviderService
+  imageHost: import('../agent-settings/image-host-service').ImageHostService
   providerGateway?: LocalProviderGateway
   chatGpt?: ChatGptAccounts
   openRouter?: import('../services/openrouter-authorization').OpenRouterAuthorization
@@ -281,6 +287,7 @@ export function registerIpc(services: Services): Services {
     access: services.workspace.access
   })
   registerIntelligenceIpc(ipcMain, wrap, services.intelligence, services.architectureViewer)
+  registerFreeCanvasIpc(ipcMain, wrap, services.freeCanvas)
   // The agent's harness_web_search tool reads the same settings the panel writes.
   services.webSearch = registerAgentSettingsIpc(
     ipcMain,
@@ -288,7 +295,8 @@ export function registerIpc(services: Services): Services {
     config,
     services.workspace.access,
     services.getMainWindow,
-    createVoiceHost(config, services.providers, services.workspace)
+    createVoiceHost(config, services.providers, services.workspace),
+    services.imageHost
   )
   const runtimePathGrants = new Map<string, string>()
 
@@ -619,6 +627,7 @@ export function registerIpc(services: Services): Services {
   )
   ipcMain.handle(IPC_INVOKE.modelGetActive, () => wrap(() => models.getActive()))
   registerImageRequests(ipcMain, wrap, providers)
+  registerMediaScriptRequests(ipcMain, wrap, providers)
   registerMediaOutputRequests(ipcMain, wrap, services.imageOutput, services.mediaProjects)
   registerVideoRequests(ipcMain, wrap, video, videoTurnImages)
   registerPromptStudioRequests(ipcMain, wrap, services.promptStudio, services.promptHistoryImages)
@@ -934,6 +943,9 @@ export function registerIpc(services: Services): Services {
       current.assistantName = normalizeAssistantName(current.assistantName)
       current.appIcon = normalizeAppIconPreference(current.appIcon)
       current.navOrder = normalizeNavOrder(current.navOrder)
+      if (current.themeScenes !== undefined) {
+        current.themeScenes = scenePreferencesSchema.safeParse(current.themeScenes).data ?? {}
+      }
       const nextPatch: Partial<AppSettings> = { ...parsedPatch }
       if (!current.mascotUnlocked) nextPatch.mascotUnlocked = false
       const mascotUnlocked = current.mascotUnlocked && nextPatch.mascotUnlocked !== false
@@ -954,6 +966,9 @@ export function registerIpc(services: Services): Services {
       settings.assistantName = normalizeAssistantName(settings.assistantName)
       settings.desktopPet = normalizeDesktopPetSettings(settings.desktopPet)
       settings.mascotStyle = normalizeMascotStyle(settings.mascotStyle)
+      if (settings.themeScenes !== undefined) {
+        settings.themeScenes = scenePreferencesSchema.safeParse(settings.themeScenes).data ?? {}
+      }
       settings.navOrder = normalizeNavOrder(settings.navOrder)
       await settingsStore.write(settings)
       // Media output is the app's own folder or an absolute folder the user

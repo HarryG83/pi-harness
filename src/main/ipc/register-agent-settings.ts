@@ -24,6 +24,7 @@ import {
   remoteApprovalResponseSchema
 } from '@shared/agent-settings/schema'
 import { webSearchSaveSchema } from '@shared/agent-settings/web-search'
+import { imageHostSaveSchema } from '@shared/agent-settings/image-host'
 import type { IpcHandleRegistrar } from './trusted-ipc'
 import type { PiConfigService } from '../pi/config-service'
 import type { FileAccessService } from '../files/file-access-service'
@@ -32,6 +33,7 @@ import { JsonStore } from '../services/storage'
 import { McpDiscoveryService } from '../agent-settings/mcp-discovery'
 import { AgentPreferencesService } from '../agent-settings/preferences-service'
 import { WebSearchSettingsService } from '../agent-settings/web-search-service'
+import { ImageHostService } from '../agent-settings/image-host-service'
 import { LiveVoiceService, DEFAULT_VOICE } from '../agent-settings/voice-service'
 import { RemoteHostService } from '../agent-settings/remote-service'
 import type { VoiceHost } from '../agent-settings/voice-service'
@@ -43,10 +45,12 @@ export function registerAgentSettingsIpc(
   config: PiConfigService,
   access: FileAccessService,
   getWindow: () => BrowserWindow | null,
-  voiceHost?: VoiceHost
+  voiceHost?: VoiceHost,
+  sharedImageHost?: ImageHostService
 ): WebSearchSettingsService {
   const preferences = new AgentPreferencesService(config, access)
   const webSearch = new WebSearchSettingsService(undefined, config)
+  const imageHost = sharedImageHost ?? new ImageHostService()
   const discovery = new McpDiscoveryService(preferences, access)
   const voice = new LiveVoiceService(
     new JsonStore(path.join(app.getPath('userData'), 'voice.json'), DEFAULT_VOICE),
@@ -82,11 +86,23 @@ export function registerAgentSettingsIpc(
     )
   }
   const none = z.undefined()
+  const imageUploadInputSchema = z.strictObject({
+    base64: z.string().min(1).max(48 * 1024 * 1024),
+    mimeType: z.string().max(128),
+    name: z.string().max(255)
+  })
   handle(IPC_INVOKE.agentSettingsAiGet, none, () => preferences.ai())
   handle(IPC_INVOKE.agentSettingsAiSet, aiPreferencesSchema, (input) => preferences.saveAi(input))
   handle(IPC_INVOKE.agentSettingsWebSearchGet, none, () => webSearch.settings())
   handle(IPC_INVOKE.agentSettingsWebSearchSave, webSearchSaveSchema, (input) =>
     webSearch.save(input)
+  )
+  handle(IPC_INVOKE.agentSettingsImageHostGet, none, () => imageHost.settings())
+  handle(IPC_INVOKE.agentSettingsImageHostSave, imageHostSaveSchema, (input) =>
+    imageHost.save(input)
+  )
+  handle(IPC_INVOKE.agentSettingsImageHostUpload, imageUploadInputSchema, (input) =>
+    imageHost.upload(input)
   )
   handle(IPC_INVOKE.agentSettingsInstructionsRead, scopeSchema, (input) =>
     preferences.instructions(input)

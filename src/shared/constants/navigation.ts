@@ -2,7 +2,9 @@ export const NAV_ITEM_IDS = [
   'workspace',
   'git',
   'ai-sessions',
+  'prompt',
   'media',
+  'canvas',
   'models',
   'skills',
   'settings'

@@ -39,10 +39,12 @@ describe('navigation order', () => {
       'models',
       'skills',
       'settings',
-      'media'
+      'prompt',
+      'media',
+      'canvas'
     ])
     const custom = ['ai-sessions', 'models', 'workspace', 'settings', 'git', 'skills']
-    expect(normalizeNavOrder(custom)).toEqual([...custom, 'media'])
+    expect(normalizeNavOrder(custom)).toEqual([...custom, 'prompt', 'media', 'canvas'])
   })
 
   it('maps a legacy images entry onto the media tab in place', () => {
@@ -52,6 +54,8 @@ describe('navigation order', () => {
       'models',
       'git',
       'ai-sessions',
+      'prompt',
+      'canvas',
       'skills',
       'settings'
     ])

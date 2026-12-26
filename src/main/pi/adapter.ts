@@ -13,7 +13,7 @@ import { isProtocolId } from '@shared/constants/protocols'
 import { isLocalOllamaEndpoint, isOllamaPlaceholder } from '@shared/providers/local-ollama'
 import { resolveModelInput, findProviderPreset } from '@shared/constants/provider-presets'
 import type { ModelForm } from '@shared/schemas/domain'
-import { parseVideoModelConfig } from '@shared/schemas/video'
+import { parseImageModelConfig, parseVideoModelConfig } from '@shared/schemas/video'
 import {
   declaredVideoCapabilities,
   mergeVideoModelConfig,
@@ -158,6 +158,8 @@ export function modelToDomain(
   })
   const videoCapability = declaredVideoCapabilities(videoConfig)
   const media = videoConfig ? videoMediaFromConfig(videoConfig) : undefined
+  // The image script choice rides on its own models.json block.
+  const imageConfig = parseImageModelConfig(pi.image)
   const now = Date.now()
   return {
     id: `${providerKey}::${pi.id}`,
@@ -183,6 +185,7 @@ export function modelToDomain(
     streaming: streaming ?? false,
     thinkingLevels: pi.thinkingLevelMap ?? null,
     ...(videoConfig ? { video: videoConfig } : {}),
+    ...(imageConfig ? { image: imageConfig } : {}),
     metadata: {
       ...(media && Object.keys(media).length ? { media } : {}),
       capabilitySources: {
@@ -298,6 +301,8 @@ export function domainModelToPi(
 /** Media form fields that live under the model's models.json `video` block. */
 const VIDEO_MEDIA_FORM_KEYS = [
   'protocol',
+  'scriptId',
+  'script',
   'timeoutMs',
   'maxPromptLength',
   'generationDefaults',
@@ -348,6 +353,8 @@ export function applyVideoFormToPiModel(
   if (videoOff) {
     for (const key of [
       'protocol',
+      'scriptId',
+      'script',
       'openaiReference',
       'customJson',
       'maxPromptLength',
@@ -360,6 +367,25 @@ export function applyVideoFormToPiModel(
   }
   if (Object.keys(block).length) next.video = block
   else delete next.video
+  // The image model's script choice lives in models.json `image`, kept apart
+  // from `video` so a text/video model save never invents an image block.
+  const imageBlock: Record<string, unknown> = {
+    ...(model.image && typeof model.image === 'object'
+      ? (model.image as Record<string, unknown>)
+      : {})
+  }
+  if (media.imageScriptId !== undefined) {
+    if (media.imageScriptId === null) delete imageBlock.scriptId
+    else imageBlock.scriptId = media.imageScriptId
+  }
+  if (media.imageScript !== undefined) {
+    if (media.imageScript === null) delete imageBlock.script
+    else imageBlock.script = media.imageScript
+  }
+  if (media.imageScriptId !== undefined || media.imageScript !== undefined) {
+    if (Object.keys(imageBlock).length) next.image = imageBlock
+    else delete next.image
+  }
   return next
 }
 

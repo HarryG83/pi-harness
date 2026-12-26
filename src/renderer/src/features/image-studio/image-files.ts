@@ -18,6 +18,16 @@ export async function blobToBase64(image: Blob): Promise<string> {
   return dataUrl.slice(dataUrl.indexOf(',') + 1)
 }
 
+export function readImageDimensions(src: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () =>
+      resolve({ width: image.naturalWidth, height: image.naturalHeight })
+    image.onerror = () => reject(new Error('models.imageUnsupportedType'))
+    image.src = src
+  })
+}
+
 export async function readReferenceImage(
   image: Blob,
   fileName: string

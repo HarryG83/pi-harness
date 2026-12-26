@@ -9,7 +9,7 @@ import MarketPackageCard from '@renderer/components/settings/MarketPackageCard.v
 import { actionPackInfo, compareMarketPackageNames, localizedText, packageDisplayName } from '@renderer/market/display'
 import { themePackForStyle } from '@shared/market/style-packs'
 import { getApi, getErrorMessage } from '@renderer/composables/useApi'
-import { reloadInstalledCatalog } from '@renderer/market/catalog'
+import { publishInstalledCatalog, reloadInstalledCatalog } from '@renderer/market/catalog'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { applyVisualSkin, selectedThemePackMissing } from '@renderer/utils/visual-skin'
 import { DEFAULT_MASCOT_STYLE } from '@shared/constants/mascot'
@@ -161,6 +161,7 @@ async function load(refresh = false): Promise<void> {
     const nextInstalled = await installedPromise
     if (generation !== loadGeneration) return
     installed.value = nextInstalled
+    publishInstalledCatalog(nextInstalled)
     if (searchPromise) {
       const nextSearch = await searchPromise
       if (generation !== loadGeneration) return
@@ -211,7 +212,21 @@ async function uninstall(name: string): Promise<void> {
 async function applyTheme(item: InstalledMarketPackage): Promise<void> {
   const style = item.manifest?.variants[0]?.id
   if (!style || !store.settings) return
-  await store.patch({ mascotStyle: style as MascotStyle, mascotUnlocked: true })
+  busy.value = item.name
+  error.value = ''
+  try {
+    await store.patch({
+      mascotStyle: style as MascotStyle,
+      mascotUnlocked: true,
+      customSkinId: null
+    })
+    toast.success(displayName(item.name))
+  } catch (reason) {
+    error.value = message(reason)
+    toast.error(t('settings.marketFailed'), { description: error.value })
+  } finally {
+    busy.value = ''
+  }
 }
 
 async function enablePet(item: InstalledMarketPackage): Promise<void> {
@@ -398,7 +413,7 @@ onUnmounted(() => stopProgress?.())
               v-if="item.kind === 'theme'"
               size="sm"
               variant="secondary"
-              :disabled="inUse(item)"
+              :disabled="inUse(item) || busy === item.name"
               @click="applyTheme(item)"
             >
               {{ t('settings.marketApply') }}

@@ -4,6 +4,7 @@ import { normalizePermissionMode } from '@shared/workspace/permission-mode'
 import { normalizeAgentMode } from '@shared/workspace/agent-mode'
 import { normalizeNoProgressTimeoutMs } from '@shared/workspace/no-progress-timeout'
 import { normalizeMascotStyle } from '@shared/constants/mascot'
+import { scenePreferencesSchema } from '@shared/market/theme-scene'
 import { normalizeNavOrder } from '@shared/constants/navigation'
 import { normalizeAppTheme } from '@shared/constants/theme'
 import { normalizeAppIconPreference } from '@shared/constants/app-icon'
@@ -27,6 +28,9 @@ export function normalizeAppSettingsForRenderer(raw: AppSettings): AppSettings {
   settings.assistantName = normalizeAssistantName(settings.assistantName)
   settings.appIcon = normalizeAppIconPreference(settings.appIcon)
   settings.mascotStyle = normalizeMascotStyle(settings.mascotStyle)
+  if (settings.themeScenes !== undefined) {
+    settings.themeScenes = scenePreferencesSchema.safeParse(settings.themeScenes).data ?? {}
+  }
   settings.navOrder = normalizeNavOrder(settings.navOrder)
   settings.noProgressTimeoutMs = normalizeNoProgressTimeoutMs(settings.noProgressTimeoutMs)
   return settings

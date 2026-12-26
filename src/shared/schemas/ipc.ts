@@ -8,7 +8,8 @@ import {
   CHATGPT_ROUTING_MODES
 } from '../providers/account-management'
 import { APP_LANGUAGES } from '../constants/language'
-import { MASCOT_STYLES } from '../constants/mascot'
+import { MASCOT_STYLE_ID_PATTERN } from '../constants/mascot'
+import { scenePreferencesSchema } from '../market/theme-scene'
 import { normalizeNavOrder } from '../constants/navigation'
 import { normalizeMediaSettings } from '../media/settings'
 import { normalizeDesktopPetSettings } from '../pet/desktop'
@@ -161,8 +162,9 @@ const appSettingsFields = {
   mascotUnlocked: z.boolean(),
   mascotStyle: z.preprocess(
     (value) => (value === 'wallpaperEngine' ? 'ropeDeepseek' : value),
-    z.enum(MASCOT_STYLES)
+    z.string().regex(MASCOT_STYLE_ID_PATTERN)
   ),
+  themeScenes: scenePreferencesSchema,
   customSkinId: customSkinSelectionSchema,
   petAnimations: z.boolean(),
   petStatusText: z.boolean(),

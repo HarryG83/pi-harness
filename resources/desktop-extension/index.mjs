@@ -7,6 +7,10 @@ import { installRateLimitHandling } from './rate-limit.mjs'
 import { installProviderSettings } from './provider-settings.mjs'
 import { chatGptProviderSync } from './chatgpt-provider.mjs'
 import { createToolSelection, listTools, ToolSelectionError } from './tool-selection.mjs'
+import {
+  collectImageDataUrls,
+  replaceHostedImageDataUrls
+} from './image-host.mjs'
 import { compact } from '@earendil-works/pi-coding-agent'
 
 function postToHost(url, token, headers, init) {
@@ -57,6 +61,7 @@ export default async function desktopExtension(pi) {
   let forceEmpty = false
   const toolSelection = createToolSelection(pi)
   const pending = new Map()
+  const hostedImageUrls = new Map()
   const send = (value) => socket.write(JSON.stringify(value) + '\n')
   const request = (method, params = {}, options = {}) =>
     new Promise((resolve, reject) => {
@@ -165,6 +170,13 @@ export default async function desktopExtension(pi) {
   })
   async function handle(method, params) {
     if (!context) throw new Error('Desktop extension is not ready')
+    if (method === 'image_host_map') {
+      for (const entry of Array.isArray(params.entries) ? params.entries : []) {
+        if (typeof entry?.key === 'string' && typeof entry?.url === 'string')
+          hostedImageUrls.set(entry.key, entry.url)
+      }
+      return null
+    }
     if (method === 'free_models_sync') return syncFreeModels()
     if (method === 'chatgpt_sync') return syncChatGpt()
     if (method === 'session_leaf') return context.sessionManager.getLeafId()
@@ -289,6 +301,36 @@ export default async function desktopExtension(pi) {
     pi.registerProvider(provider, { apiKey: literal, baseUrl })
   }
   await startProviderSettings()
+  pi.on('before_provider_request', async (event, ctx) => {
+    const missing = collectImageDataUrls(event.payload).filter(
+      (entry) => !hostedImageUrls.has(entry.key)
+    )
+    if (missing.length) {
+      try {
+        if (await request('image_host_enabled')) {
+          for (const entry of missing) {
+            const uploaded = await request(
+              'image_host_upload',
+              {
+                base64: entry.data,
+                mimeType: entry.mimeType,
+                name: `image-${entry.key.slice(0, 12)}`
+              },
+              { timeoutMs: 90_000 }
+            )
+            if (uploaded && typeof uploaded.url === 'string')
+              hostedImageUrls.set(entry.key, uploaded.url)
+          }
+        }
+      } catch (error) {
+        // Pi swallows hook errors and would send base64 instead; abort the run.
+        ctx.abort()
+        throw error
+      }
+    }
+    if (!hostedImageUrls.size) return undefined
+    return replaceHostedImageDataUrls(event.payload, hostedImageUrls)
+  })
   const definitions = await request('tools')
   for (const tool of definitions)
     pi.registerTool({

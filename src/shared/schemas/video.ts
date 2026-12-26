@@ -5,8 +5,10 @@ import {
   VIDEO_MODES,
   VIDEO_PARAMETER_NAMES,
   VIDEO_PROTOCOL_IDS,
+  VIDEO_REFERENCE_MODES,
   type VideoModelConfig
 } from '../video/types'
+import type { ImageModelMedia } from '../media-scripts/types'
 import { providerKeySchema } from './common'
 import { MAX_MEDIA_TIMEOUT_MS, MIN_MEDIA_TIMEOUT_MS } from '../media/timeout'
 import { MAX_VIDEO_PROMPT_LIMIT, MIN_VIDEO_PROMPT_LIMIT } from '../video/prompt-limit'
@@ -33,6 +35,22 @@ const ROUTED_PARAMETER_KEY =
   /^(model|prompt|duration|resolution|ratio|aspect_?ratio|generate_?audio|seed|size|image|img_?url|input_?reference|source_?image|first_?frame)$/i
 
 export const videoProtocolIdSchema = z.enum(VIDEO_PROTOCOL_IDS)
+
+/** A media call script id: a builtin script id or a user script's own id. */
+export const mediaScriptIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'invalid script id')
+
+/** Editable script source; kept under the same ceiling the runtime enforces. */
+export const mediaScriptSourceSchema = z
+  .string()
+  .min(1)
+  .max(256 * 1024)
+  .refine((value) => value.trim().length > 0, 'script source must not be empty')
+
 export const openaiVideoReferenceSchema = z.enum(OPENAI_VIDEO_REFERENCE_FORMS)
 export const videoModeSchema = z.enum(VIDEO_MODES)
 
@@ -286,6 +304,14 @@ export const modelMediaFormSchema = z
     image: z.boolean().optional(),
     video: videoCapabilitySchema.nullable().optional(),
     protocol: videoProtocolIdSchema.nullable().optional(),
+    /** Media call script id; null clears the explicit choice. */
+    scriptId: mediaScriptIdSchema.nullable().optional(),
+    /** Custom script source replacing the builtin one; null clears it. */
+    script: mediaScriptSourceSchema.nullable().optional(),
+    /** Image script id of an image model; null clears it. */
+    imageScriptId: mediaScriptIdSchema.nullable().optional(),
+    /** Custom image script source; null clears it. */
+    imageScript: mediaScriptSourceSchema.nullable().optional(),
     /** Paid request timeout for this model's image/video calls; null uses the default. */
     timeoutMs: mediaTimeoutSchema.nullable().optional(),
     /** Video prompt ceiling for this model; null uses the default limit. */
@@ -306,6 +332,8 @@ export const modelMediaFormSchema = z
 export const videoModelMediaSchema = z
   .object({
     protocol: videoProtocolIdSchema.optional(),
+    scriptId: mediaScriptIdSchema.optional(),
+    script: mediaScriptSourceSchema.optional(),
     timeoutMs: mediaTimeoutSchema.optional(),
     maxPromptLength: videoPromptLimitSchema.optional(),
     generationDefaults: videoParameterDefaultsSchema.optional(),
@@ -317,6 +345,26 @@ export const videoModelMediaSchema = z
   .strict()
 
 /**
+ * `models[].image` in Pi's models.json: the per-model image script choice. Like
+ * the `video` block it is Pi-Harness's own key inside a Pi file, so unknown
+ * fields are preserved.
+ */
+export const imageModelMediaSchema = z.looseObject({
+  scriptId: mediaScriptIdSchema.optional(),
+  script: mediaScriptSourceSchema.optional()
+})
+
+export function parseImageModelConfig(raw: unknown): ImageModelMedia | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const parsed = imageModelMediaSchema.safeParse(raw)
+  if (!parsed.success) return undefined
+  const config: ImageModelMedia = {}
+  if (parsed.data.scriptId !== undefined) config.scriptId = parsed.data.scriptId
+  if (parsed.data.script !== undefined) config.script = parsed.data.script
+  return Object.keys(config).length ? config : undefined
+}
+
+/**
  * `models[].video` in Pi's models.json. It is Pi-Harness's own block inside a
  * Pi file, so unknown keys are preserved instead of rejected: an older or newer
  * build may have written fields this one does not read.
@@ -325,6 +373,8 @@ export const videoModelConfigSchema = z.looseObject({
   t2v: z.boolean().optional(),
   i2v: z.boolean().optional(),
   protocol: videoProtocolIdSchema.optional(),
+  scriptId: mediaScriptIdSchema.optional(),
+  script: mediaScriptSourceSchema.optional(),
   timeoutMs: mediaTimeoutSchema.optional(),
   maxPromptLength: videoPromptLimitSchema.optional(),
   generationDefaults: videoParameterDefaultsSchema.optional(),
@@ -411,6 +461,8 @@ export const videoGenerationRequestSchema = z
     aspectRatio: aspectRatioSchema.optional(),
     duration: z.number().int().min(2).max(30).optional(),
     generateAudio: z.boolean().optional(),
+    watermark: z.boolean().optional(),
+    videoMode: z.enum(VIDEO_REFERENCE_MODES).optional(),
     seed: z.number().int().min(0).max(4_294_967_295).optional(),
     resubmit: z.boolean().optional(),
     sessionId: videoSessionIdSchema.optional(),

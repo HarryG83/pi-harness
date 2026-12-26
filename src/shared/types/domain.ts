@@ -103,6 +103,8 @@ export interface ModelDefinition {
   thinkingLevels: Partial<Record<PiThinkingLevel, string | null>> | null
   /** Video routing/parameters from models.json; absent for non-video models. */
   video?: import('../video/types').VideoModelConfig
+  /** Image script choice from the models.json `image` block. */
+  image?: import('../media-scripts/types').ImageModelMedia
   metadata: Record<string, unknown>
   createdAt: number
   updatedAt: number

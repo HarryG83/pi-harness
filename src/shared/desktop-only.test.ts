@@ -28,9 +28,15 @@ describe('desktop-only runtime', () => {
     const updaterSource = readFileSync(join(process.cwd(), 'src/main/updater/index.ts'), 'utf8')
 
     expect(externalCallSites).toEqual([
+      join(process.cwd(), 'src/main/free-canvas/free-canvas-service.ts'),
       join(process.cwd(), 'src/main/ipc/register.ts'),
       join(process.cwd(), 'src/main/updater/index.ts')
     ])
+    const freeCanvasSource = readFileSync(
+      join(process.cwd(), 'src/main/free-canvas/free-canvas-service.ts'),
+      'utf8'
+    )
+    expect(freeCanvasSource).toContain('/^https?:/i.test(target) && !isCanvasOrigin(target, origin)')
     expect(registerSource.match(/\bshell\.openExternal\b/g)).toHaveLength(5)
     expect(registerSource).toContain('(authorizationUrl) => shell.openExternal(authorizationUrl)')
     const chatGpt = readFileSync(

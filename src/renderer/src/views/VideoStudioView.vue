@@ -94,7 +94,12 @@ watch(
       if (selected.value) selected.value = ''
       return
     }
-    if (!options.some((option) => option.value === selected.value)) selected.value = options[0]!.value
+    if (!options.some((option) => option.value === selected.value)) {
+      const preferredDefault = settings.settings?.media?.defaultVideoModel ?? ''
+      selected.value = options.some((option) => option.value === preferredDefault)
+        ? preferredDefault
+        : options[0]!.value
+    }
   },
   { immediate: true }
 )
@@ -259,6 +264,8 @@ function send(): void {
     // The switch is an instruction, not a default: off must ask the provider
     // for a silent video, so the boolean is always sent.
     generateAudio: studio.generateAudio,
+    watermark: studio.watermark,
+    videoMode: studio.videoMode,
     ...(output.scope.value === 'project' && output.projectRoot.value
       ? { target: { scope: 'project' as const, projectRoot: output.projectRoot.value } }
       : { target: { scope: 'session' as const } })
@@ -330,6 +337,7 @@ async function regenerate(entry: VideoTimelineEntry): Promise<void> {
     ...(hints.resolution ? { resolution: hints.resolution } : {}),
     ...(hints.duration !== undefined ? { duration: hints.duration } : {}),
     generateAudio: studio.generateAudio,
+    watermark: studio.watermark,
     ...(output.scope.value === 'project' && output.projectRoot.value
       ? { target: { scope: 'project' as const, projectRoot: output.projectRoot.value } }
       : { target: { scope: 'session' as const } }),
@@ -578,6 +586,32 @@ onMounted(() => {
               />
               <span>{{ t('videoStudio.fields.generateAudio') }}</span>
             </label>
+            <label class="video-studio__audio">
+              <Switch
+                v-model="studio.watermark"
+                :label="t('videoStudio.fields.watermark')"
+                data-testid="video-studio-watermark"
+              />
+              <span>{{ t('videoStudio.fields.watermark') }}</span>
+            </label>
+            <div v-if="studio.source" class="video-studio__audio" role="group" :aria-label="t('videoStudio.fields.videoMode')">
+              <button
+                v-for="option in (['frames', 'reference'] as const)"
+                :key="option"
+                type="button"
+                class="rounded-[var(--radius-sm)] border px-2 py-0.5 text-[11px] transition-colors"
+                :class="
+                  studio.videoMode === option
+                    ? 'border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent)]'
+                    : 'border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
+                "
+                :aria-pressed="studio.videoMode === option"
+                :data-testid="'video-studio-mode-' + option"
+                @click="studio.videoMode = option"
+              >
+                {{ t(option === 'frames' ? 'videoStudio.fields.videoMode_frames' : 'videoStudio.fields.videoMode_reference') }}
+              </button>
+            </div>
           </div>
           <Button
             v-if="studio.running"

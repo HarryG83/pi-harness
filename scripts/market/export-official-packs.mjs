@@ -131,7 +131,7 @@ function themes() {
       variant('starshipCockpit', 'starship-cockpit', 'Starship Cockpit', '#67d8ff', 941, 1672, 'assets/frost-navigator.png', {
         '--market-starship-interior': 'assets/cockpit-interior-foreground.png',
         '--market-preview-starship': 'assets/deep-space.png'
-      })
+      }, false)
     ], starshipFiles()),
     character('ming-snow', 'Ming Snow Palace', 'AGPL-3.0-only', false, [
       variant('mingSnow', 'ming-snow', 'Ming Snow Palace', '#bd8b52', 1024, 1536, 'assets/snow-maiden.png', {
@@ -158,13 +158,13 @@ function themes() {
   ]
 }
 
-function variant(id, skinId, name, accent, frameWidth, frameHeight, portraitAsset, cssImages) {
+function variant(id, skinId, name, accent, frameWidth, frameHeight, portraitAsset, cssImages, portrait = true) {
   return {
     id,
     skinId,
     name,
     appearance: id === 'maidWhite' || id === 'moonlitMaid' ? 'light' : 'dark',
-    portrait: true,
+    portrait,
     accent,
     frameWidth,
     frameHeight,

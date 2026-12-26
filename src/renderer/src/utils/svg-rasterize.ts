@@ -1,13 +1,15 @@
 import type { ImageModelResult } from '@shared/ipc/api-types'
-import { DEFAULT_COMPATIBLE_IMAGE_SIZE, type ImageModelSize } from '@shared/models/image-model'
+import { DEFAULT_COMPATIBLE_IMAGE_SIZE } from '@shared/models/image-model'
 
 export async function rasterizeSvgImageResult(
   result: ImageModelResult,
-  size: ImageModelSize = DEFAULT_COMPATIBLE_IMAGE_SIZE
+  size: string = DEFAULT_COMPATIBLE_IMAGE_SIZE
 ): Promise<ImageModelResult> {
   if (result.mimeType !== 'image/svg+xml') return result
 
-  const [height, width] = size.split('x').map(Number) as [number, number]
+  const [height, width] = /^\d{1,5}x\d{1,5}$/.test(size)
+    ? (size.split('x').map(Number) as [number, number])
+    : (DEFAULT_COMPATIBLE_IMAGE_SIZE.split('x').map(Number) as [number, number])
   const bytes = Uint8Array.from(atob(result.base64), (character) => character.charCodeAt(0))
   const objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/svg+xml' }))
   try {

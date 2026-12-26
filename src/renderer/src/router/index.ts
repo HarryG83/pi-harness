@@ -14,17 +14,18 @@ const router = createRouter({
       meta: { title: 'Workspace', i18nKey: 'nav.workspace' }
     },
     {
+      path: '/prompt',
+      name: 'prompt',
+      component: () => import('@renderer/views/PromptStudioView.vue'),
+      meta: { title: 'Prompt', i18nKey: 'nav.prompt' }
+    },
+    { path: '/media/prompt', redirect: '/prompt' },
+    {
       path: '/media',
       component: () => import('@renderer/views/MediaView.vue'),
       meta: { title: 'Media', i18nKey: 'nav.media' },
       children: [
-        { path: '', redirect: '/media/prompt' },
-        {
-          path: 'prompt',
-          name: 'media-prompt',
-          component: () => import('@renderer/views/PromptStudioView.vue'),
-          meta: { title: 'Prompt', i18nKey: 'promptStudio.title' }
-        },
+        { path: '', redirect: '/media/image' },
         {
           path: 'image',
           name: 'media-image',
@@ -41,6 +42,12 @@ const router = createRouter({
       ]
     },
     { path: '/images', redirect: '/media/image' },
+    {
+      path: '/canvas',
+      name: 'canvas',
+      component: () => import('@renderer/views/FreeCanvasView.vue'),
+      meta: { title: 'Free Canvas', i18nKey: 'nav.canvas' }
+    },
     {
       path: '/git',
       name: 'git',

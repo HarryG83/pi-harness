@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   ArrowUp,
+  Brush,
   ChevronDown,
   Image,
   Images,
@@ -16,6 +17,7 @@ import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import {
   IMAGE_QUALITIES,
+  isGptImageModel,
   isImageGenerationModel,
   isImageStudioModel
 } from '@shared/models/image-model'
@@ -31,17 +33,27 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { askConfirm } from '@renderer/composables/useConfirmDialog'
 import { useImageStudio } from '@renderer/features/image-studio/store'
 import { useMediaSessions } from '@renderer/features/media-sessions/store'
+import type { ImageModelRequest } from '@shared/ipc/api-types'
 import type { StudioImage } from '@renderer/features/image-studio/library'
 import {
   imageDownloadName,
   readImageDataUrl,
+  readImageDimensions,
   readReferenceImage,
   REFERENCE_MIME_TYPES
 } from '@renderer/features/image-studio/image-files'
+import {
+  buildEditPrompt,
+  editDisplayPrompt,
+  renderMarkMask,
+  type ImageMark
+} from '@renderer/features/image-studio/markup'
+import ImageMarkupDialog from '@renderer/features/image-studio/ImageMarkupDialog.vue'
 import StudioImageCard from '@renderer/features/image-studio/StudioImageCard.vue'
 import ChatImagePreview from '@renderer/components/chat/ChatImagePreview.vue'
 import ComposerModelPicker from '@renderer/components/chat/ComposerModelPicker.vue'
 import Button from '@renderer/components/ui/Button.vue'
+import IconButton from '@renderer/components/ui/IconButton.vue'
 import Textarea from '@renderer/components/ui/Textarea.vue'
 
 const props = defineProps<{ embedded?: boolean }>()
@@ -73,6 +85,19 @@ const referenceLoading = ref(false)
 const previewOpen = ref(false)
 const previewSrc = ref('')
 const previewName = ref('')
+const marks = ref<ImageMark[]>([])
+const markSize = ref({ width: 0, height: 0 })
+/** The library image currently shown as the edit source, if any. */
+const sourceWorkId = ref<string | null>(null)
+const markupOpen = ref(false)
+const markupTarget = ref<{
+  src: string
+  width: number
+  height: number
+  workId?: string
+  source?: NonNullable<ImageModelRequest['sourceImage']>
+  marks: ImageMark[]
+} | null>(null)
 const modelOptions = computed(() => {
   const providerNameCounts = new Map<string, number>()
   for (const { displayName } of providers.items) {
@@ -133,6 +158,9 @@ const selectedModel = computed(() =>
   modelOptions.value.find((model) => model.value === studio.model)
 )
 const supportsQuality = computed(() => !!selectedModel.value)
+const maskSupported = computed(
+  () => !!selectedModel.value && isGptImageModel(selectedModel.value.modelId)
+)
 const qualityLabel = computed(() =>
   t(`imageStudio.qualities.${supportsQuality.value ? studio.quality : 'auto'}`)
 )
@@ -145,7 +173,12 @@ const pendingPrompt = ref('')
 const pendingModel = ref('')
 const readyToGenerate = computed(
   () =>
-    !!selectedModel.value && !!studio.prompt.trim() && !studio.running && !referenceLoading.value
+    !!selectedModel.value &&
+    !studio.running &&
+    !referenceLoading.value &&
+    (marks.value.length
+      ? !!studio.source && !!editDisplayPrompt(studio.prompt, marks.value)
+      : !!studio.prompt.trim())
 )
 
 watch(
@@ -163,7 +196,10 @@ watch(
       !providers.loading &&
       accountsReady.value
     ) {
-      studio.model = ''
+      const preferredDefault = settings.settings?.media?.defaultImageModel ?? ''
+      studio.model = options.some((option) => option.value === preferredDefault)
+        ? preferredDefault
+        : ''
     }
   },
   { immediate: true }
@@ -193,20 +229,35 @@ onMounted(() => {
     })
 })
 
+function referenceErrorText(error: unknown): string {
+  const key = (error as Error)?.message
+  return t(
+    key === 'models.imageUnsupportedType' || key === 'models.imageTooLarge'
+      ? key
+      : 'common.failed'
+  )
+}
+
+function clearMarks() {
+  marks.value = []
+  markSize.value = { width: 0, height: 0 }
+}
+
+function clearReference() {
+  studio.source = undefined
+  sourceWorkId.value = null
+  clearMarks()
+}
+
 async function addReference(blob: Blob, name: string) {
   if (referenceLoading.value) return
   referenceLoading.value = true
   try {
     studio.source = await readReferenceImage(blob, name)
+    sourceWorkId.value = null
+    clearMarks()
   } catch (error) {
-    const key = (error as Error)?.message
-    toast.error(
-      t(
-        key === 'models.imageUnsupportedType' || key === 'models.imageTooLarge'
-          ? key
-          : 'common.failed'
-      )
-    )
+    toast.error(referenceErrorText(error))
   } finally {
     referenceLoading.value = false
   }
@@ -226,6 +277,56 @@ function paste(event: ClipboardEvent) {
   if (!file) return
   event.preventDefault()
   void addReference(file, file.name || 'reference.png')
+}
+
+async function openWorkMarkup(work: StudioImage) {
+  try {
+    const fileName = imageDownloadName(work.modelId, work.createdAt, work.image.type)
+    const [src, source] = await Promise.all([
+      readImageDataUrl(work.image),
+      readReferenceImage(work.image, fileName)
+    ])
+    const size = await readImageDimensions(src)
+    markupTarget.value = {
+      src,
+      width: size.width,
+      height: size.height,
+      workId: work.id,
+      source,
+      marks: sourceWorkId.value === work.id ? marks.value : []
+    }
+    markupOpen.value = true
+  } catch (error) {
+    toast.error(referenceErrorText(error))
+  }
+}
+
+async function openSourceMarkup() {
+  const src = sourceUrl.value
+  if (!src) return
+  try {
+    const size = await readImageDimensions(src)
+    markupTarget.value = {
+      src,
+      width: size.width,
+      height: size.height,
+      marks: marks.value
+    }
+    markupOpen.value = true
+  } catch {
+    toast.error(t('common.failed'))
+  }
+}
+
+function applyMarks(next: ImageMark[]) {
+  const target = markupTarget.value
+  if (!target) return
+  if (target.workId && target.source) {
+    studio.source = target.source
+    sourceWorkId.value = target.workId
+  }
+  marks.value = next
+  markSize.value = { width: target.width, height: target.height }
 }
 
 async function preview(work: StudioImage) {
@@ -258,18 +359,33 @@ function setQuality(event: Event) {
   studio.quality = IMAGE_QUALITIES[index] ?? 'auto'
 }
 
-function generate() {
+async function generate() {
   const model = selectedModel.value
   if (!model || !readyToGenerate.value) return
-  pendingPrompt.value = studio.prompt.trim()
+  const submitted = marks.value
+  const instruction = studio.prompt.trim()
+  const displayPrompt = submitted.length ? editDisplayPrompt(instruction, submitted) : instruction
+  const prompt = submitted.length
+    ? buildEditPrompt(instruction, submitted, markSize.value.width, markSize.value.height)
+    : instruction
+  const mask =
+    submitted.length && isGptImageModel(model.modelId)
+      ? renderMarkMask(submitted, markSize.value.width, markSize.value.height)
+      : undefined
+  pendingPrompt.value = displayPrompt
   pendingModel.value = model.label
-  void studio.run({
-    providerKey: model.providerKey,
-    modelId: model.modelId,
-    prompt: studio.prompt.trim(),
-    quality: supportsQuality.value ? studio.quality : undefined,
-    sourceImage: studio.source
-  })
+  const result = await studio.run(
+    {
+      providerKey: model.providerKey,
+      modelId: model.modelId,
+      prompt,
+      quality: supportsQuality.value ? studio.quality : undefined,
+      sourceImage: studio.source,
+      ...(mask ? { maskImage: mask } : {})
+    },
+    { displayPrompt }
+  )
+  if (result && submitted.length) clearMarks()
 }
 </script>
 
@@ -316,6 +432,7 @@ function generate() {
               :assistant-name="assistantName"
               @preview="preview(work)"
               @remove="remove(work)"
+              @markup="openWorkMarkup(work)"
             />
           </template>
 
@@ -393,13 +510,43 @@ function generate() {
           <div v-if="studio.source" class="image-studio__reference">
             <img :src="sourceUrl" alt="" />
             <span :title="studio.source.fileName">{{ studio.source.fileName }}</span>
+            <IconButton
+              :label="t('imageStudio.markup')"
+              data-testid="image-studio-reference-markup"
+              @click="openSourceMarkup"
+            >
+              <Brush class="size-3.5" />
+            </IconButton>
             <button
               type="button"
               :aria-label="t('models.imageRemove')"
-              @click="studio.source = undefined"
+              @click="clearReference"
             >
               <X class="size-4" />
             </button>
+          </div>
+          <div v-if="marks.length" class="image-studio__marks">
+            <button
+              type="button"
+              class="image-studio__marks-chip"
+              data-testid="image-studio-marks"
+              @click="openSourceMarkup"
+            >
+              <Brush class="size-3.5" aria-hidden="true" />
+              {{ t('imageStudio.markCount', marks.length) }}
+            </button>
+            <button
+              type="button"
+              class="image-studio__marks-clear"
+              :aria-label="t('imageStudio.clearMarks')"
+              :title="t('imageStudio.clearMarks')"
+              @click="clearMarks"
+            >
+              <X class="size-3.5" />
+            </button>
+            <span v-if="!maskSupported" class="image-studio__marks-note">
+              {{ t('imageStudio.maskUnsupported') }}
+            </span>
           </div>
           <div class="image-studio__actions">
             <input
@@ -510,6 +657,16 @@ function generate() {
         </form>
       </footer>
     </div>
+    <ImageMarkupDialog
+      v-if="markupTarget"
+      v-model:open="markupOpen"
+      :src="markupTarget.src"
+      :width="markupTarget.width"
+      :height="markupTarget.height"
+      :marks="markupTarget.marks"
+      :mask-supported="maskSupported"
+      @apply="applyMarks"
+    />
     <ChatImagePreview
       v-model:open="previewOpen"
       :src="previewSrc"
@@ -747,6 +904,36 @@ function generate() {
 }
 .image-studio__reference button:hover {
   background: var(--bg-hover);
+}
+.image-studio__marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+}
+.image-studio__marks-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgb(255 61 117 / 0.12);
+  color: #e0245e;
+  font-size: 12px;
+  font-weight: 600;
+}
+.image-studio__marks-clear {
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+}
+.image-studio__marks-clear:hover {
+  background: var(--bg-hover);
+}
+.image-studio__marks-note {
+  color: var(--text-tertiary);
+  font-size: 11px;
 }
 .image-studio__error {
   margin: 0;

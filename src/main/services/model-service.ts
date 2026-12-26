@@ -26,7 +26,8 @@ import {
   findModelPreset,
   findProviderPreset,
   presetReasoningFields,
-  resolveModelDefaults
+  resolveModelDefaults,
+  resolveModelInput
 } from '@shared/constants/provider-presets'
 
 export class ModelService {
@@ -103,6 +104,49 @@ export class ModelService {
         return { ...current, providers }
       },
       { reason: 'fill model thinking levels' }
+    )
+    return filled
+  }
+
+  /**
+   * Known catalog models that accept images must declare `"image"` in
+   * models.json `input`, because the standalone Pi process strips images from
+   * any model whose configured input omits it before building the request.
+   */
+  async fillCatalogVision(): Promise<number> {
+    const pending = (providers: PiModelsConfig['providers']) =>
+      Object.entries(providers).flatMap(([key, provider]) =>
+        (provider.models ?? []).flatMap((model) => {
+          const resolved = resolveModelInput({
+            providerKey: key,
+            modelId: model.id,
+            configuredInput: model.input
+          })
+          if (!resolved.includes('image') || model.input?.includes('image')) return []
+          return [{ key, id: model.id, input: [...resolved] }]
+        })
+      )
+    const { models } = await this.config.read()
+    if (!pending(models.providers).length) return 0
+    let filled = 0
+    await this.config.patchModels(
+      (current) => {
+        const updates = pending(current.providers)
+        filled = updates.length
+        if (!filled) return current
+        const providers = { ...current.providers }
+        for (const { key, id, input } of updates) {
+          const provider = providers[key]!
+          providers[key] = {
+            ...provider,
+            models: provider.models?.map((model) =>
+              model.id === id ? { ...model, input } : model
+            )
+          }
+        }
+        return { ...current, providers }
+      },
+      { reason: 'fill model image input' }
     )
     return filled
   }
@@ -512,6 +556,12 @@ export function mergeMediaMeta(
     ? {
         ...prevMedia,
         ...(media.protocol !== undefined ? { protocol: media.protocol ?? undefined } : {}),
+        ...(media.scriptId !== undefined ? { scriptId: media.scriptId ?? undefined } : {}),
+        ...(media.script !== undefined ? { script: media.script ?? undefined } : {}),
+        ...(media.imageScriptId !== undefined
+          ? { imageScriptId: media.imageScriptId ?? undefined }
+          : {}),
+        ...(media.imageScript !== undefined ? { imageScript: media.imageScript ?? undefined } : {}),
         ...(media.timeoutMs !== undefined ? { timeoutMs: media.timeoutMs ?? undefined } : {}),
         ...(media.maxPromptLength !== undefined
           ? { maxPromptLength: media.maxPromptLength ?? undefined }

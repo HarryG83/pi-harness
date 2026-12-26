@@ -63,6 +63,11 @@ const api: PiSwitchAPI = {
       get: () => invoke(IPC_INVOKE.agentSettingsWebSearchGet),
       save: (input) => invoke(IPC_INVOKE.agentSettingsWebSearchSave, input)
     },
+    imageHost: {
+      get: () => invoke(IPC_INVOKE.agentSettingsImageHostGet),
+      save: (input) => invoke(IPC_INVOKE.agentSettingsImageHostSave, input),
+      upload: (input) => invoke(IPC_INVOKE.agentSettingsImageHostUpload, input)
+    },
     instructions: {
       read: (input) => invoke(IPC_INVOKE.agentSettingsInstructionsRead, input),
       save: (input) => invoke(IPC_INVOKE.agentSettingsInstructionsSave, input)
@@ -130,6 +135,10 @@ const api: PiSwitchAPI = {
     update: (kind) => invoke(IPC_INVOKE.runtimeUpdate, { kind }),
     rollback: (kind) => invoke(IPC_INVOKE.runtimeRollback, { kind }),
     pick: (kind) => invoke(IPC_INVOKE.runtimePick, { kind })
+  },
+  freeCanvas: {
+    show: (input) => invoke(IPC_INVOKE.freeCanvasShow, input),
+    hide: () => invoke(IPC_INVOKE.freeCanvasHide)
   },
   intelligence: {
     map: (input) => invoke(IPC_INVOKE.intelligenceMap, input),
@@ -269,7 +278,11 @@ const api: PiSwitchAPI = {
   media: {
     listProjects: () => invoke(IPC_INVOKE.mediaListProjects),
     addProject: (root) => invoke(IPC_INVOKE.mediaAddProject, { root }),
-    removeProject: (root) => invoke(IPC_INVOKE.mediaRemoveProject, { root })
+    removeProject: (root) => invoke(IPC_INVOKE.mediaRemoveProject, { root }),
+    listScripts: () => invoke(IPC_INVOKE.mediaScriptList),
+    saveScript: (script) => invoke(IPC_INVOKE.mediaScriptSave, script),
+    removeScript: (id) => invoke(IPC_INVOKE.mediaScriptRemove, id),
+    restoreScript: (id) => invoke(IPC_INVOKE.mediaScriptRestore, id)
   },
   video: {
     generate: (input) => invoke(IPC_INVOKE.videoGenerate, input),
@@ -651,6 +664,8 @@ const api: PiSwitchAPI = {
     if (event === 'architecture-selected')
       return onEvent(IPC_EVENT.architectureSelected, ipcListener)
     if (event === 'architecture-control') return onEvent(IPC_EVENT.architectureControl, ipcListener)
+    if (event === 'free-canvas-failed')
+      return onEvent(IPC_EVENT.freeCanvasFailed, listener as IpcEventListener)
     return () => {}
   }
 }

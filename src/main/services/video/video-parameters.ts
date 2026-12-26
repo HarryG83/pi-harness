@@ -8,8 +8,7 @@ import {
   type VideoParameterDefaults,
   type VideoParameterName,
   type VideoParameterOverrides,
-  type VideoParameterValue,
-  type VideoProtocolId
+  type VideoParameterValue
 } from '@shared/video/types'
 import { durationBounds, isParameterAllowed } from '@shared/video/model-config'
 
@@ -140,22 +139,22 @@ export function resolveVideoParameters(input: {
 }
 
 /**
- * Protocol-level constraints. Capability flags cannot make a protocol accept a
- * request it does not implement — the message names the actual limit.
- *
- * The protocol is the only routing choice: there is no separate request format,
- * so every rule below is a property of the vendor API itself.
+ * Parameter constraints that belong to the router, not to a vendor API: the
+ * declared model constraints and the model's own capability flags. Vendor
+ * rules (for example “this API only animates a frame”) live in the call script
+ * and arrive here as `scriptErrors`.
  */
 export function validateVideoParameters(input: {
-  protocol: VideoProtocolId
   mode: VideoMode
   capabilities: VideoCapabilities
   values: Partial<Record<VideoParameterName, VideoParameterValue>>
   /** Accepted values declared by this model; absent means "no restriction". */
   constraints?: VideoParameterConstraints
+  /** Errors reported by the model's call script before any request. */
+  scriptErrors?: string[]
 }): string[] {
   const errors: string[] = []
-  const { protocol, mode, capabilities, constraints } = input
+  const { mode, capabilities, constraints } = input
 
   if (constraints) {
     for (const name of VIDEO_PARAMETER_NAMES) {
@@ -171,19 +170,7 @@ export function validateVideoParameters(input: {
   if (mode === 't2v' && !capabilities.t2v)
     errors.push('This model is declared image-to-video only; text-to-video is disabled.')
 
-  // Stability's video API only animates a supplied frame; there is no
-  // text-to-video endpoint to fall back to.
-  if (protocol === 'stability' && mode === 't2v')
-    errors.push('The Stability video API only animates a source image; text-to-video is unavailable.')
-
-  // A compatible relay encodes one size hint; sending both makes the relay
-  // choose (or drop one) silently, so the combination is refused up front.
-  if (
-    protocol === 'openai-videos' &&
-    input.values.resolution !== undefined &&
-    input.values.aspectRatio !== undefined
-  )
-    errors.push('resolution and aspectRatio cannot both be sent to openai-videos; send one of them or an explicit size')
+  for (const error of input.scriptErrors ?? []) errors.push(error)
 
   return errors
 }

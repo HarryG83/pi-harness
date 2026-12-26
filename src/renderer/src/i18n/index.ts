@@ -8,6 +8,8 @@ import { providerAdvancedEn, providerAdvancedZh } from './provider-advanced'
 import { chatActivity } from './chat-activity'
 import { celebrationGiftMessages } from './celebration-gift'
 import { seasonalThemeMessages } from './seasonal-theme'
+import { festivalMessages } from './festival'
+import { themeSceneSettingsMessages } from './theme-scene-settings'
 import { christmasEffectsMessages } from './christmas-effects'
 import { mcpMarketEn, mcpMarketZh } from './mcp-market'
 import { liveVoiceEn, liveVoiceZh } from './live-voice'
@@ -42,11 +44,13 @@ import {
   resourceMarketTw,
   resourceMarketZh
 } from './resource-market'
+import { imageHostEn, imageHostTw, imageHostZh } from './image-host'
 
 const enMessages = {
   ...enUS,
   celebrationGift: celebrationGiftMessages['en-US'],
   seasonalTheme: seasonalThemeMessages['en-US'],
+  festival: festivalMessages['en-US'],
   christmasEffects: christmasEffectsMessages['en-US'],
   imageStudio: imageStudioMessages['en-US'],
   videoStudio: videoStudioMessages['en-US'],
@@ -55,7 +59,7 @@ const enMessages = {
   providerDiagnostics: providerDiagnostics['en-US'],
   providerAccounts: providerAccountsEn,
   providerAdvanced: providerAdvancedEn,
-  settings: { ...enUS.settings, ...resourceMarketEn },
+  settings: { ...enUS.settings, ...themeSceneSettingsMessages['en-US'], ...resourceMarketEn, ...imageHostEn },
   workspace: { ...enUS.workspace, activity: chatActivity['en-US'] },
   agentSettings: agentSettingsEn,
   liveVoice: liveVoiceEn,
@@ -68,6 +72,7 @@ const zhMessages = {
   ...zhCN,
   celebrationGift: celebrationGiftMessages['zh-CN'],
   seasonalTheme: seasonalThemeMessages['zh-CN'],
+  festival: festivalMessages['zh-CN'],
   christmasEffects: christmasEffectsMessages['zh-CN'],
   imageStudio: imageStudioMessages['zh-CN'],
   videoStudio: videoStudioMessages['zh-CN'],
@@ -76,7 +81,7 @@ const zhMessages = {
   providerDiagnostics: providerDiagnostics['zh-CN'],
   providerAccounts: providerAccountsZh,
   providerAdvanced: providerAdvancedZh,
-  settings: { ...zhCN.settings, ...resourceMarketZh },
+  settings: { ...zhCN.settings, ...themeSceneSettingsMessages['zh-CN'], ...resourceMarketZh, ...imageHostZh },
   workspace: { ...zhCN.workspace, activity: chatActivity['zh-CN'] },
   agentSettings: agentSettingsZh,
   liveVoice: liveVoiceZh,
@@ -89,6 +94,7 @@ const zhTwMessages = {
   ...zhTW,
   celebrationGift: celebrationGiftMessages['zh-TW'],
   seasonalTheme: seasonalThemeMessages['zh-TW'],
+  festival: festivalMessages['zh-TW'],
   christmasEffects: christmasEffectsMessages['zh-TW'],
   imageStudio: imageStudioMessages['zh-TW'],
   videoStudio: videoStudioMessages['zh-TW'],
@@ -97,7 +103,7 @@ const zhTwMessages = {
   providerDiagnostics: providerDiagnostics['zh-TW'],
   providerAdvanced: providerAdvancedEn,
   providerAccounts: providerAccountsEn,
-  settings: { ...zhTW.settings, ...resourceMarketTw },
+  settings: { ...zhTW.settings, ...themeSceneSettingsMessages['zh-TW'], ...resourceMarketTw, ...imageHostTw },
   workspace: { ...zhTW.workspace, activity: chatActivity['zh-TW'] },
   agentSettings: agentSettingsEn,
   liveVoice: liveVoiceEn,
@@ -110,6 +116,7 @@ const jaMessages = {
   ...jaJP,
   celebrationGift: celebrationGiftMessages['ja-JP'],
   seasonalTheme: seasonalThemeMessages['ja-JP'],
+  festival: festivalMessages['ja-JP'],
   christmasEffects: christmasEffectsMessages['ja-JP'],
   imageStudio: imageStudioMessages['ja-JP'],
   videoStudio: videoStudioMessages['ja-JP'],
@@ -118,7 +125,7 @@ const jaMessages = {
   providerDiagnostics: providerDiagnostics['ja-JP'],
   providerAdvanced: providerAdvancedEn,
   providerAccounts: providerAccountsEn,
-  settings: { ...jaJP.settings, ...resourceMarketJa },
+  settings: { ...jaJP.settings, ...themeSceneSettingsMessages['ja-JP'], ...resourceMarketJa, ...imageHostEn },
   workspace: { ...jaJP.workspace, activity: chatActivity['ja-JP'] },
   agentSettings: agentSettingsEn,
   liveVoice: liveVoiceEn,
@@ -131,6 +138,7 @@ const koMessages = {
   ...koKR,
   celebrationGift: celebrationGiftMessages['ko-KR'],
   seasonalTheme: seasonalThemeMessages['ko-KR'],
+  festival: festivalMessages['ko-KR'],
   christmasEffects: christmasEffectsMessages['ko-KR'],
   imageStudio: imageStudioMessages['ko-KR'],
   videoStudio: videoStudioMessages['ko-KR'],
@@ -139,7 +147,7 @@ const koMessages = {
   providerDiagnostics: providerDiagnostics['ko-KR'],
   providerAdvanced: providerAdvancedEn,
   providerAccounts: providerAccountsEn,
-  settings: { ...koKR.settings, ...resourceMarketKo },
+  settings: { ...koKR.settings, ...themeSceneSettingsMessages['ko-KR'], ...resourceMarketKo, ...imageHostEn },
   workspace: { ...koKR.workspace, activity: chatActivity['ko-KR'] },
   agentSettings: agentSettingsEn,
   liveVoice: liveVoiceEn,
@@ -152,6 +160,7 @@ const ruMessages = {
   ...ruRU,
   celebrationGift: celebrationGiftMessages['ru-RU'],
   seasonalTheme: seasonalThemeMessages['ru-RU'],
+  festival: festivalMessages['ru-RU'],
   christmasEffects: christmasEffectsMessages['ru-RU'],
   imageStudio: imageStudioMessages['ru-RU'],
   videoStudio: videoStudioMessages['ru-RU'],
@@ -160,7 +169,7 @@ const ruMessages = {
   providerDiagnostics: providerDiagnostics['ru-RU'],
   providerAdvanced: providerAdvancedEn,
   providerAccounts: providerAccountsEn,
-  settings: { ...ruRU.settings, ...resourceMarketRu },
+  settings: { ...ruRU.settings, ...themeSceneSettingsMessages['ru-RU'], ...resourceMarketRu, ...imageHostEn },
   workspace: { ...ruRU.workspace, activity: chatActivity['ru-RU'] },
   agentSettings: agentSettingsEn,
   liveVoice: liveVoiceEn,
@@ -173,6 +182,7 @@ const frMessages = {
   ...frFR,
   celebrationGift: celebrationGiftMessages['fr-FR'],
   seasonalTheme: seasonalThemeMessages['fr-FR'],
+  festival: festivalMessages['fr-FR'],
   christmasEffects: christmasEffectsMessages['fr-FR'],
   imageStudio: imageStudioMessages['fr-FR'],
   videoStudio: videoStudioMessages['fr-FR'],
@@ -181,7 +191,7 @@ const frMessages = {
   providerDiagnostics: providerDiagnostics['fr-FR'],
   providerAdvanced: providerAdvancedEn,
   providerAccounts: providerAccountsEn,
-  settings: { ...frFR.settings, ...resourceMarketFr },
+  settings: { ...frFR.settings, ...themeSceneSettingsMessages['fr-FR'], ...resourceMarketFr, ...imageHostEn },
   workspace: { ...frFR.workspace, activity: chatActivity['fr-FR'] },
   agentSettings: agentSettingsEn,
   liveVoice: liveVoiceEn,
@@ -194,6 +204,7 @@ const deMessages = {
   ...deDE,
   celebrationGift: celebrationGiftMessages['de-DE'],
   seasonalTheme: seasonalThemeMessages['de-DE'],
+  festival: festivalMessages['de-DE'],
   christmasEffects: christmasEffectsMessages['de-DE'],
   imageStudio: imageStudioMessages['de-DE'],
   videoStudio: videoStudioMessages['de-DE'],
@@ -202,7 +213,7 @@ const deMessages = {
   providerDiagnostics: providerDiagnostics['de-DE'],
   providerAdvanced: providerAdvancedEn,
   providerAccounts: providerAccountsEn,
-  settings: { ...deDE.settings, ...resourceMarketDe },
+  settings: { ...deDE.settings, ...themeSceneSettingsMessages['de-DE'], ...resourceMarketDe, ...imageHostEn },
   workspace: { ...deDE.workspace, activity: chatActivity['de-DE'] },
   agentSettings: agentSettingsEn,
   liveVoice: liveVoiceEn,

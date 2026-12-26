@@ -13,20 +13,15 @@ import {
 } from '@shared/prompt-studio/limits'
 import { resolveAppLocale } from '@shared/constants/language'
 import { promptStyleLabel } from '@renderer/i18n/prompt-studio-styles'
-import {
-  MAX_PROMPT_STUDIO_IMAGES,
-  type PromptStudioDraft
-} from '@shared/prompt-studio/types'
-import {
-  PROMPT_IMAGE_ACCEPT,
-  promptImageUrl
-} from '@renderer/features/prompt-studio/image-files'
+import { MAX_PROMPT_STUDIO_IMAGES, type PromptStudioDraft } from '@shared/prompt-studio/types'
+import { PROMPT_IMAGE_ACCEPT, promptImageUrl } from '@renderer/features/prompt-studio/image-files'
 import { usePromptStudio } from '@renderer/features/prompt-studio/store'
 import { callApi, getApi } from '@renderer/composables/useApi'
 import Button from '@renderer/components/ui/Button.vue'
 import Input from '@renderer/components/ui/Input.vue'
 import Select from '@renderer/components/ui/Select.vue'
 import Textarea from '@renderer/components/ui/Textarea.vue'
+import PromptSidebar from '@renderer/components/prompt/PromptSidebar.vue'
 
 const { t, locale } = useI18n()
 const studio = usePromptStudio()
@@ -71,9 +66,7 @@ function commitPromptLimit(): void {
 
 /** The button switches between "no limit" and the 2500 default. */
 function toggleNoPromptLimit(): void {
-  studio.setPromptLimit(
-    studio.modelPromptLimit === null ? null : NO_PROMPT_STUDIO_PROMPT_LIMIT
-  )
+  studio.setPromptLimit(studio.modelPromptLimit === null ? null : NO_PROMPT_STUDIO_PROMPT_LIMIT)
   limitDraft.value = limitText(studio.modelPromptLimit)
   limitInvalid.value = false
 }
@@ -110,14 +103,19 @@ const activeSpec = computed(
 )
 
 /**
- * The procedure picker. `''` keeps the default derived from the spec kind, so
- * picking a video model does not silently keep a still-image procedure.
+ * The procedure picker. `''` keeps the default derived from the spec kind and
+ * the attached reference images, so picking a video model or attaching an image
+ * does not silently keep a still-image procedure.
  */
 const taskOptions = computed(() => [
   {
     value: '',
     label: t(
-      activeSpec.value?.kind === 'video' ? 'promptStudio.tasks.autoVideo' : 'promptStudio.tasks.autoImage'
+      activeSpec.value?.kind === 'video'
+        ? 'promptStudio.tasks.autoVideo'
+        : studio.images.length
+          ? 'promptStudio.tasks.autoImageWithReference'
+          : 'promptStudio.tasks.autoImage'
     )
   },
   { value: 'text-to-image', label: t('promptStudio.tasks.text-to-image') },
@@ -210,272 +208,315 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="prompt-studio" data-testid="prompt-studio">
-    <div class="prompt-studio__layout">
-      <section class="prompt-studio__compose">
-        <div class="prompt-studio__field">
-          <Select
-            v-model="studio.modelSlug"
-            :options="options"
-            :aria-label="t('promptStudio.model')"
-            :label="t('promptStudio.model')"
-            size="sm"
-            data-testid="prompt-studio-model"
-          />
-          <p v-if="activeSpec" class="prompt-studio__spec" data-testid="prompt-studio-spec-style">
-            {{ activeStyleLabel }}
-          </p>
-        </div>
+  <div class="prompt-shell" data-testid="prompt-shell">
+    <PromptSidebar />
+    <div class="prompt-content">
+      <div class="prompt-studio" data-testid="prompt-studio">
+        <div class="prompt-studio__layout">
+          <section class="prompt-studio__compose">
+            <div class="prompt-studio__field">
+              <Select
+                v-model="studio.modelSlug"
+                :options="options"
+                :aria-label="t('promptStudio.model')"
+                :label="t('promptStudio.model')"
+                size="sm"
+                data-testid="prompt-studio-model"
+              />
+              <p
+                v-if="activeSpec"
+                class="prompt-studio__spec"
+                data-testid="prompt-studio-spec-style"
+              >
+                {{ activeStyleLabel }}
+              </p>
+            </div>
 
-        <div class="prompt-studio__field">
-          <Select
-            v-model="studio.task"
-            :options="taskOptions"
-            :aria-label="t('promptStudio.task')"
-            :label="t('promptStudio.task')"
-            size="sm"
-            data-testid="prompt-studio-task"
-          />
-        </div>
+            <div class="prompt-studio__field">
+              <Select
+                v-model="studio.task"
+                :options="taskOptions"
+                :aria-label="t('promptStudio.task')"
+                :label="t('promptStudio.task')"
+                size="sm"
+                data-testid="prompt-studio-task"
+              />
+            </div>
 
-        <div class="prompt-studio__limit">
-          <label class="prompt-studio__limit-label" for="prompt-studio-prompt-limit">
-            {{ t('promptStudio.promptLimit') }}
-          </label>
-          <div class="prompt-studio__limit-row">
-            <Input
-              id="prompt-studio-prompt-limit"
-              v-model="limitDraft"
-              type="text"
-              inputmode="numeric"
-              :pattern="'[0-9]*'"
-              :hint="t('promptStudio.promptLimitHint', { default: DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT })"
-              :disabled="studio.modelPromptLimit === null"
-              :error="
-                limitInvalid
-                  ? t('promptStudio.promptLimitInvalid', {
-                      min: MIN_PROMPT_STUDIO_PROMPT_LIMIT,
-                      max: MAX_PROMPT_STUDIO_PROMPT_LIMIT
+            <div class="prompt-studio__limit">
+              <label class="prompt-studio__limit-label" for="prompt-studio-prompt-limit">
+                {{ t('promptStudio.promptLimit') }}
+              </label>
+              <div class="prompt-studio__limit-row">
+                <Input
+                  id="prompt-studio-prompt-limit"
+                  v-model="limitDraft"
+                  type="text"
+                  inputmode="numeric"
+                  :pattern="'[0-9]*'"
+                  :hint="
+                    t('promptStudio.promptLimitHint', {
+                      default: DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT
                     })
-                  : undefined
-              "
-              data-testid="prompt-studio-prompt-limit"
-              @blur="commitPromptLimit"
-              @keydown.enter.prevent="commitPromptLimit"
-            />
-            <Button
-              variant="ghost"
-              size="sm"
-              class="prompt-studio__no-limit"
-              :class="{ 'is-active': studio.modelPromptLimit === null }"
-              :aria-pressed="studio.modelPromptLimit === null"
-              data-testid="prompt-studio-no-limit"
-              @click="toggleNoPromptLimit"
-            >
-              {{ t('promptStudio.promptNoLimit') }}
-            </Button>
-          </div>
-          <p
-            v-if="studio.result"
-            class="prompt-studio__limit-count"
-            :class="{ 'is-over': promptOverLimit }"
-            data-testid="prompt-studio-prompt-count"
-          >
-            {{
-              studio.modelPromptLimit === null
-                ? t('promptStudio.promptCountNoLimit', { used: resultPromptLength })
-                : promptOverLimit
-                  ? t('promptStudio.promptTooLong', {
-                      used: resultPromptLength,
-                      limit: studio.modelPromptLimit
-                    })
-                  : t('promptStudio.promptCount', {
-                      used: resultPromptLength,
-                      limit: studio.modelPromptLimit
-                    })
-            }}
-          </p>
-        </div>
+                  "
+                  :disabled="studio.modelPromptLimit === null"
+                  :error="
+                    limitInvalid
+                      ? t('promptStudio.promptLimitInvalid', {
+                          min: MIN_PROMPT_STUDIO_PROMPT_LIMIT,
+                          max: MAX_PROMPT_STUDIO_PROMPT_LIMIT
+                        })
+                      : undefined
+                  "
+                  data-testid="prompt-studio-prompt-limit"
+                  @blur="commitPromptLimit"
+                  @keydown.enter.prevent="commitPromptLimit"
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="prompt-studio__no-limit"
+                  :class="{ 'is-active': studio.modelPromptLimit === null }"
+                  :aria-pressed="studio.modelPromptLimit === null"
+                  data-testid="prompt-studio-no-limit"
+                  @click="toggleNoPromptLimit"
+                >
+                  {{ t('promptStudio.promptNoLimit') }}
+                </Button>
+              </div>
+              <p
+                v-if="studio.result"
+                class="prompt-studio__limit-count"
+                :class="{ 'is-over': promptOverLimit }"
+                data-testid="prompt-studio-prompt-count"
+              >
+                {{
+                  studio.modelPromptLimit === null
+                    ? t('promptStudio.promptCountNoLimit', { used: resultPromptLength })
+                    : promptOverLimit
+                      ? t('promptStudio.promptTooLong', {
+                          used: resultPromptLength,
+                          limit: studio.modelPromptLimit
+                        })
+                      : t('promptStudio.promptCount', {
+                          used: resultPromptLength,
+                          limit: studio.modelPromptLimit
+                        })
+                }}
+              </p>
+            </div>
 
-        <div class="prompt-studio__field">
-          <Select
-            v-model="studio.writerModelKey"
-            :options="writerOptions"
-            :placeholder="t('promptStudio.writerEmpty')"
-            :aria-label="t('promptStudio.writerModel')"
-            :label="t('promptStudio.writerModel')"
-            size="sm"
-            data-testid="prompt-studio-writer-model"
-          />
-        </div>
+            <div class="prompt-studio__field">
+              <Select
+                v-model="studio.writerModelKey"
+                :options="writerOptions"
+                :placeholder="t('promptStudio.writerEmpty')"
+                :aria-label="t('promptStudio.writerModel')"
+                :label="t('promptStudio.writerModel')"
+                size="sm"
+                data-testid="prompt-studio-writer-model"
+              />
+            </div>
 
-        <div class="prompt-studio__description">
-          <Textarea
-            v-model="studio.description"
-            :rows="9"
-            :maxlength="4000"
-            :placeholder="t('promptStudio.descriptionPlaceholder')"
-            :aria-label="t('promptStudio.descriptionPlaceholder')"
-            data-testid="prompt-studio-description"
-            @keydown="onComposeKey"
-          />
-        </div>
+            <div class="prompt-studio__description">
+              <Textarea
+                v-model="studio.description"
+                :rows="9"
+                :maxlength="4000"
+                :placeholder="t('promptStudio.descriptionPlaceholder')"
+                :aria-label="t('promptStudio.descriptionPlaceholder')"
+                data-testid="prompt-studio-description"
+                @keydown="onComposeKey"
+              />
+            </div>
 
-        <div class="prompt-studio__images">
-          <input
-            ref="fileInput"
-            type="file"
-            class="sr-only"
-            multiple
-            :accept="PROMPT_IMAGE_ACCEPT"
-            data-testid="prompt-studio-image-input"
-            @change="pickImages"
-          />
-          <figure
-            v-for="(image, index) in studio.images"
-            :key="`${index}-${image.data.length}`"
-            class="prompt-studio__thumb"
-          >
-            <img :src="promptImageUrl(image)" alt="" />
-            <button
-              type="button"
-              class="prompt-studio__thumb-remove"
-              :aria-label="t('promptStudio.removeImage')"
-              :data-testid="`prompt-studio-image-remove-${index}`"
-              @click="studio.removeImage(index)"
-            >
-              <X class="size-3" aria-hidden="true" />
-            </button>
-          </figure>
-          <!-- A bordered tile with a plus, matching the thumbnail size. -->
-          <button
-            v-if="canAddImages"
-            type="button"
-            class="prompt-studio__add-image"
-            :aria-label="t('promptStudio.addImages')"
-            :title="t('promptStudio.addImages')"
-            data-testid="prompt-studio-attach"
-            @click="fileInput?.click()"
-          >
-            <Plus class="size-4" aria-hidden="true" />
-          </button>
-        </div>
+            <div class="prompt-studio__images">
+              <input
+                ref="fileInput"
+                type="file"
+                class="sr-only"
+                multiple
+                :accept="PROMPT_IMAGE_ACCEPT"
+                data-testid="prompt-studio-image-input"
+                @change="pickImages"
+              />
+              <figure
+                v-for="(image, index) in studio.images"
+                :key="`${index}-${image.data.length}`"
+                class="prompt-studio__thumb"
+              >
+                <img :src="promptImageUrl(image)" alt="" />
+                <button
+                  type="button"
+                  class="prompt-studio__thumb-remove"
+                  :aria-label="t('promptStudio.removeImage')"
+                  :data-testid="`prompt-studio-image-remove-${index}`"
+                  @click="studio.removeImage(index)"
+                >
+                  <X class="size-3" aria-hidden="true" />
+                </button>
+              </figure>
+              <!-- A bordered tile with a plus, matching the thumbnail size. -->
+              <button
+                v-if="canAddImages"
+                type="button"
+                class="prompt-studio__add-image"
+                :aria-label="t('promptStudio.addImages')"
+                :title="t('promptStudio.addImages')"
+                data-testid="prompt-studio-attach"
+                @click="fileInput?.click()"
+              >
+                <Plus class="size-4" aria-hidden="true" />
+              </button>
+            </div>
 
-        <div class="prompt-studio__actions">
-          <span class="prompt-studio__hint">
-            {{
-              studio.images.length
-                ? t('promptStudio.imagesHint', { max: MAX_PROMPT_STUDIO_IMAGES })
-                : t('promptStudio.costHint')
-            }}
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            :disabled="
-              studio.running || (!studio.description && studio.images.length === 0 && !studio.result)
-            "
-            data-testid="prompt-studio-clear"
-            @click="studio.reset()"
-          >
-            {{ t('promptStudio.clear') }}
-          </Button>
-          <Button
-            variant="primary"
-            :disabled="!canGenerate"
-            :loading="studio.running"
-            data-testid="prompt-studio-generate"
-            @click="studio.generate()"
-          >
-            <Sparkles v-if="!studio.running" class="size-3.5" aria-hidden="true" />
-            {{ studio.running ? t('promptStudio.generating') : t('promptStudio.generate') }}
-          </Button>
-        </div>
-
-        <p
-          v-if="studio.imageError"
-          class="prompt-studio__error"
-          role="alert"
-          data-testid="prompt-studio-image-error"
-        >
-          {{ studio.imageError }}
-        </p>
-        <p v-if="studio.error" class="prompt-studio__error" role="alert" data-testid="prompt-studio-error">
-          {{ studio.error }}
-        </p>
-      </section>
-
-      <section class="prompt-studio__output">
-        <p v-if="!studio.result" class="prompt-studio__empty" data-testid="prompt-studio-empty">
-          <Wand2 class="size-5" aria-hidden="true" />
-          {{ t('promptStudio.empty') }}
-        </p>
-
-        <template v-else>
-          <p class="prompt-studio__meta" data-testid="prompt-studio-meta">
-            <span>{{ t('promptStudio.rules') }} · {{ studio.result.spec.name }}</span>
-            <span>{{ t('promptStudio.writtenBy') }} {{ modelLabel }}</span>
-          </p>
-
-          <article
-            v-for="field in fields"
-            :key="field.key"
-            class="prompt-studio__card"
-            :data-testid="`prompt-studio-field-${field.key}`"
-          >
-            <header class="prompt-studio__card-head">
-              <span class="prompt-studio__card-title">{{ field.label }}</span>
+            <div class="prompt-studio__actions">
+              <span class="prompt-studio__hint">
+                {{
+                  studio.images.length
+                    ? t('promptStudio.imagesHint', { max: MAX_PROMPT_STUDIO_IMAGES })
+                    : t('promptStudio.costHint')
+                }}
+              </span>
               <Button
                 variant="ghost"
                 size="sm"
-                :aria-label="copied === field.key ? t('promptStudio.copied') : t('promptStudio.copy')"
-                @click="copyField(field.key, field.value)"
+                :disabled="
+                  studio.running ||
+                  (!studio.description && studio.images.length === 0 && !studio.result)
+                "
+                data-testid="prompt-studio-clear"
+                @click="studio.reset()"
               >
-                <Check v-if="copied === field.key" class="size-3.5" aria-hidden="true" />
-                <Copy v-else class="size-3.5" aria-hidden="true" />
-                {{ copied === field.key ? t('promptStudio.copied') : t('promptStudio.copy') }}
+                {{ t('promptStudio.clear') }}
               </Button>
-            </header>
-            <p class="prompt-studio__value" :class="{ 'is-mono': field.mono }">{{ field.value }}</p>
-          </article>
-
-          <div class="prompt-studio__adjust">
-            <p v-for="(turn, index) in studio.history" :key="index" class="prompt-studio__turn">
-              <span class="prompt-studio__turn-role">{{ turn.role === 'user' ? '›' : '·' }}</span>
-              {{ turn.text }}
-            </p>
-            <form class="prompt-studio__adjust-row" @submit.prevent="studio.adjust()">
-              <div class="prompt-studio__adjust-input">
-                <Textarea
-                  v-model="studio.instruction"
-                  :rows="1"
-                  :maxlength="2000"
-                  :placeholder="t('promptStudio.adjustPlaceholder')"
-                  :aria-label="t('promptStudio.adjustPlaceholder')"
-                  data-testid="prompt-studio-instruction"
-                  @keydown="onAdjustKey"
-                />
-              </div>
               <Button
-                type="submit"
-                variant="secondary"
-                size="sm"
-                :disabled="!canAdjust"
+                variant="primary"
+                :disabled="!canGenerate"
                 :loading="studio.running"
-                data-testid="prompt-studio-adjust"
+                data-testid="prompt-studio-generate"
+                @click="studio.generate()"
               >
-                {{ t('promptStudio.adjust') }}
+                <Sparkles v-if="!studio.running" class="size-3.5" aria-hidden="true" />
+                {{ studio.running ? t('promptStudio.generating') : t('promptStudio.generate') }}
               </Button>
-            </form>
-            <p class="prompt-studio__hint">{{ t('promptStudio.adjustHint') }}</p>
-          </div>
-        </template>
-      </section>
+            </div>
+
+            <p
+              v-if="studio.imageError"
+              class="prompt-studio__error"
+              role="alert"
+              data-testid="prompt-studio-image-error"
+            >
+              {{ studio.imageError }}
+            </p>
+            <p
+              v-if="studio.error"
+              class="prompt-studio__error"
+              role="alert"
+              data-testid="prompt-studio-error"
+            >
+              {{ studio.error }}
+            </p>
+          </section>
+
+          <section class="prompt-studio__output">
+            <p v-if="!studio.result" class="prompt-studio__empty" data-testid="prompt-studio-empty">
+              <Wand2 class="size-5" aria-hidden="true" />
+              {{ t('promptStudio.empty') }}
+            </p>
+
+            <template v-else>
+              <p class="prompt-studio__meta" data-testid="prompt-studio-meta">
+                <span>{{ t('promptStudio.rules') }} · {{ studio.result.spec.name }}</span>
+                <span>{{ t('promptStudio.writtenBy') }} {{ modelLabel }}</span>
+              </p>
+
+              <article
+                v-for="field in fields"
+                :key="field.key"
+                class="prompt-studio__card"
+                :data-testid="`prompt-studio-field-${field.key}`"
+              >
+                <header class="prompt-studio__card-head">
+                  <span class="prompt-studio__card-title">{{ field.label }}</span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    :aria-label="
+                      copied === field.key ? t('promptStudio.copied') : t('promptStudio.copy')
+                    "
+                    @click="copyField(field.key, field.value)"
+                  >
+                    <Check v-if="copied === field.key" class="size-3.5" aria-hidden="true" />
+                    <Copy v-else class="size-3.5" aria-hidden="true" />
+                    {{ copied === field.key ? t('promptStudio.copied') : t('promptStudio.copy') }}
+                  </Button>
+                </header>
+                <p class="prompt-studio__value" :class="{ 'is-mono': field.mono }">
+                  {{ field.value }}
+                </p>
+              </article>
+
+              <div class="prompt-studio__adjust">
+                <p v-for="(turn, index) in studio.history" :key="index" class="prompt-studio__turn">
+                  <span class="prompt-studio__turn-role">{{
+                    turn.role === 'user' ? '›' : '·'
+                  }}</span>
+                  {{ turn.text }}
+                </p>
+                <form class="prompt-studio__adjust-row" @submit.prevent="studio.adjust()">
+                  <div class="prompt-studio__adjust-input">
+                    <Textarea
+                      v-model="studio.instruction"
+                      :rows="1"
+                      :maxlength="2000"
+                      :placeholder="t('promptStudio.adjustPlaceholder')"
+                      :aria-label="t('promptStudio.adjustPlaceholder')"
+                      data-testid="prompt-studio-instruction"
+                      @keydown="onAdjustKey"
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    variant="secondary"
+                    size="sm"
+                    :disabled="!canAdjust"
+                    :loading="studio.running"
+                    data-testid="prompt-studio-adjust"
+                  >
+                    {{ t('promptStudio.adjust') }}
+                  </Button>
+                </form>
+                <p class="prompt-studio__hint">{{ t('promptStudio.adjustHint') }}</p>
+              </div>
+            </template>
+          </section>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.prompt-shell {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-workspace);
+  color: var(--text-primary);
+}
+.prompt-content {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+.prompt-content > :deep(*) {
+  min-width: 0;
+}
 .prompt-studio {
   height: 100%;
   min-height: 0;

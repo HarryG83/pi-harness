@@ -1,16 +1,42 @@
 # 视频生成协议与请求体
 
-> 本文档描述 Pi-Harness 视频生成的**实际**实现：12 种协议、请求体形状、状态归一化、付费去重与任务恢复。
-> 源码依据：`src/shared/video/types.ts`、`src/main/services/video/video-protocols.ts`、`video-parameters.ts`、`video-service.ts`、`video-task-store.ts`。
+> 本文档描述 Pi-Harness 视频生成的**实际**实现：调用脚本适配层、12 种内置协议、请求体形状、状态归一化、付费去重与任务恢复。
+> 源码依据：`src/shared/video/types.ts`、`src/shared/media-scripts/*`（内置脚本源码）、`src/main/services/media/media-script-runtime.ts`（脚本运行时）、`src/main/services/video/video-script-adapter.ts`、`video-parameters.ts`、`video-service.ts`、`video-task-store.ts`。
 
 ---
 
-## 1. 分层
+## 0. 对接层：媒体调用脚本（参考 infinite-canvas）
+
+请求的形状不再写死在主进程的 switch 里，而是放在**可编辑的 JS 调用脚本**里：
+
+```text
+provider   → 端点 + 凭据 + 固定请求头
+model      → model id + 媒体能力（t2v / i2v）+ scriptId / script
+script     → 一段 JS 源码：async function main(params)（可选 validate(params)）
+```
+
+- 内置脚本位于 `src/shared/media-scripts/`：图片 4 个（`openai-image`、`openai-responses-image`、`gemini-image`、`grok-image`），视频 12 个（id 与旧协议同名：`openai-videos`、`dashscope`、`volcengine`、`google`、`minimax`、`vidu`、`runway`、`luma`、`zhipu`、`siliconflow`、`stability`、`custom-json`）。
+- 主进程运行时 `media-script-runtime.ts` 用 `new Function` 执行 `main(params)`，脚本只能通过 `utils` 访问网络：`utils.http.get/post/url`、`utils.request`、`utils.poll`、`utils.sleep`、`utils.toBlob`、`utils.toDataUrl`、`utils.toPublicUrl`。请求自动带上渠道固定请求头与 `Authorization: Bearer`（脚本可用 `auth: false` 关闭，或自己设置 `Authorization` / `x-goog-api-key` 等）；FormData 请求体的 `Content-Type` 由运行时负责，脚本设置也会被移除。
+- `params` 形状（与 infinite-canvas 一致）：`model`、`baseUrl`、`apiKey`、`prompt`、`images`（参考素材链接，图床开启时优先为公网 URL）、`sourceImages`（本地 data URL 形态，需要上传字节时用）、`videos`、`audios`、`options`、`taskId`（视频：未设置=创建，有值=查询）、`config`（模型媒体配置，如 `customJson` / `openaiReference`）、`utils`。
+- 图片脚本返回「图片 URL / data URL / `{b64_json, revised_prompt}`」数组；视频脚本创建返回 `{id, status?}`，查询返回 `{status, progress?, result?:{url, requiresAuth?, headers?}, fallback?, error?, notFound?}`（`status` 可用 `queued/running/completed/failed/cancelled/unknown` 或 `pending`）。
+- 校验：脚本可定义 `validate(params)` 返回错误说明数组，在任何付费请求前执行（如 `stability` 必须带参考图、`openai-videos` 不能同时发 resolution 与 aspectRatio、`custom-json` 必须有映射）。
+- 模型配置：`video.scriptId` 选内置脚本或自定义脚本 id，`video.script`（旧字段，仍兼容）直接用自定义源码覆盖内置脚本；两者都缺时回退到旧的 `video.protocol`，再按 `provider.baseUrl` 推断。旧的 12 个协议 id 就是内置脚本 id，所以老配置无需修改；任务记录会保存提交时的脚本源码，之后查询不依赖模型配置再改。
+- **脚本库**（与 infinite-canvas 一致）：脚本由所有模型共享，存在 Pi-Harness 元数据的 `mediaScripts`（`scripts` 自定义脚本 + `removedBuiltinIds` 被隐藏的内置脚本）里；模型只保存 `scriptId`。IPC：`media:scripts:list/save/remove/restore`（Main 端校验形状并试用编译源码）。新建/编辑自定义脚本；内置脚本可隐藏与恢复；模型菜单的调用脚本下拉显示脚本名称与说明。旧的每模型 `video.script` / `image.script` 仍被读取，但 UI 不再写入（保存时清空）。
+- **视频参考模式**：请求新增 `videoMode: 'frames' | 'reference'`（缺省仍按模型名启发式），透传为脚本的 `options.mode`：`frames` 首尾帧，`reference` 场景参考（`dashscope` / `volcengine` 脚本已适配），并计入指纹。
+- **模型用途与配置**：完全按 infinite-canvas：模型的媒体配置只有「用途（图片/视频互斥，视频开关即允许 t2v+i2v）」+「调用脚本 id」；模型菜单不再写 `t2v/i2v` 拆分、`protocol`、`timeoutMs`、`maxPromptLength`、`generationDefaults/overrides`、`constraints`、`openaiReference`、`customJson` 等旧字段（Main 保留只读兼容解析，旧配置仍可查询/运行）。
+- **推荐供应商**：内置 infinite-canvas 的 12 个渠道供应商预设（坤肉AI / ModelGo / APIMart / Atlas Cloud / 秘塔科技 / 88API / 无限星河AI / 优云智算 / 卡拉 Khala / PackyCode / Klong / HeyRoute），在「添加供应商」目录里单列为 `infinite-canvas` 分类并置顶显示；只预填名称/地址/协议，API Key 仍由用户填写；自定义供应商保留。
+- **默认模型**：设置里可指定默认图片/视频模型（`settings.media.defaultImageModel/defaultVideoModel`），媒体工作室打开时预选。
+- 付费纪律不变：脚本只决定请求形状；指纹去重、创建不重试、`submission_unknown` / `download_pending` 恢复、只读探针仍由 `video-service.ts` 负责。指纹包含 `scriptId` 与脚本源码哈希，换脚本即视为新的付费调用。探针把「脚本查询返回 `notFound: true`」或 401/403/404 判为 rejected，其余为 unreadable；探针只发只读状态查询，不发创建请求。
+- 图片对接层同样换成脚本：`ProviderService.invokeImageModel` 请求选项对齐为 `size`、`quality`（auto/low/medium/high/xhigh/max）、`ratio`、`resolution`、`count`（1–15）、`background`、多张参考图 `images[]`（旧 `sourceImage` 仍兼容）与 `maskImage`；默认脚本按模型 id 与端点推断（`gpt-image` / 通用 → `openai-image`，主线模型 → `openai-responses-image`，googleapis 上的 gemini → `gemini-image`，x.ai 上的 grok → `grok-image`）。Step fun 的聊天模型 SVG 兜底路径保留在主进程。模型可用 models.json 的 `image.scriptId` / `image.script` 覆盖。
+
+---
+
+## 1. 分层（内置脚本的形状）
 
 ```text
 provider   → 端点 + 凭据 + 固定请求头
 model      → model id + 媒体能力（t2v / i2v）
-protocol   → 这条 model 的上游异步任务 API 家族（显式选择，可从端点推断）
+protocol   → 这条 model 的内置脚本 id（旧字段，等价于 scriptId；脚本决定请求体）
 ```
 
 协议是**独立的显式选择**，因为同一个 provider 可能同时托管聊天模型和说不同异步任务 API 的视频模型。
@@ -56,7 +82,7 @@ protocol   → 这条 model 的上游异步任务 API 家族（显式选择，�
 
 **协议就是请求形状**：没有第二层「请求格式」需要配置，协议自身决定发什么字段。唯一的例外是 `custom-json`，它需要用户自己声明映射。
 
-协议解析顺序：模型显式设置 `video.protocol` → 按 `provider.baseUrl` 推断 → 回退 `openai-videos`。
+解析顺序：模型显式设置 `video.scriptId` → 旧字段 `video.protocol` → 按 `provider.baseUrl` 推断 → 回退 `openai-videos`；设置了 `video.script` 时用该源码覆盖内置脚本。
 
 ---
 
@@ -65,10 +91,10 @@ protocol   → 这条 model 的上游异步任务 API 家族（显式选择，�
 | protocol | 创建请求 | 状态查询 | 认证 | 图生视频 |
 |---|---|---|---|---|
 | `openai-videos` | `POST /videos` | `GET /videos/{taskId}` | `Authorization: Bearer` | ✅ 源图默认 multipart 文件字段；`video.openaiReference = json` 时改为 JSON 字符串 |
-| `dashscope` | `POST /services/aigc/video-generation/video-synthesis` | `GET /tasks/{taskId}` | Bearer + `X-DashScope-Async: enable` | ✅ `input.media[]` |
-| `volcengine` | `POST /contents/generations/tasks` | `GET /contents/generations/tasks/{taskId}` | Bearer | ✅ `content[]` 图片项 |
+| `dashscope` | `POST /services/aigc/video-generation/video-synthesis` | `GET /tasks/{taskId}` | Bearer + `X-DashScope-Async: enable` | ✅ `input.media[]`；参考模型 `type: reference_image`，图生视频模型 `first_frame` |
+| `volcengine` | `POST /contents/generations/tasks` | `GET /contents/generations/tasks/{taskId}` | Bearer | ✅ `content[]` 图片项；Seedance 2.x 带 `role: reference_image` |
 | `google` | `POST /models/{model}:predictLongRunning` | `GET /operations/{taskId}` | `x-goog-api-key` | ✅ `instances[].image` |
-| `minimax` | `POST /video_generation` | `GET /query/video_generation/{taskId}` | Bearer | ✅ `content[]` + `role: first_frame` |
+| `minimax` | `POST /video_generation` | `GET /query/video_generation/{taskId}` | Bearer | ✅ `content[]` + `role: reference_image` |
 | `vidu` | `POST /ent/v2/text2video`（图生走 `/ent/v2/img2video`） | `GET /ent/v2/tasks/{taskId}/creations` | `Authorization: Token` | ✅ `images[]` |
 | `runway` | `POST /text_to_video`（图生走 `/image_to_video`） | `GET /tasks/{taskId}` | Bearer + `X-Runway-Version` | ✅ `promptImage` |
 | `luma` | `POST /generations` | `GET /generations/{taskId}` | Bearer | ✅ `keyframes.frame0` |
@@ -130,7 +156,8 @@ input_reference=<二进制文件，文件名 reference.png，类型 image/png>
 | model id 特征 | 图片字段 |
 |---|---|
 | `wanx` / `wan2` 系列（旧） | `input.img_url` |
-| 其余（万相 3.0、可灵、Vidu） | `input.media[]`，`type` 为 `first_frame` |
+| 参考模型（model id 含 `r2v` / `reference2video` / `omni`，或 `wan3.0-video`、`happywan`、`happyhorse`） | `input.media[]`，`type` 为 `reference_image`（参考图只作为画面元素，不作为任何一帧） |
+| 其余（万相 3.0 i2v、可灵、Vidu 图生视频） | `input.media[]`，`type` 为 `first_frame` |
 
 `parameters` 里只出现调用方（或模型配置）真正设置过的字段：`size`、`resolution`、`ratio`（来自 `aspectRatio`）、`duration`、`audio`、`seed`。协议不做「格式门禁」，模型接不接受这些参数由上游决定；需要抑制某个参数时用 `overrides.<param>.omit`。
 
@@ -143,12 +170,12 @@ input_reference=<二进制文件，文件名 reference.png，类型 image/png>
   "model": "doubao-seedance-…",
   "content": [
     { "type": "text", "text": "…\n--ratio 16:9 --resolution 1080p --dur 8 --audio true" },
-    { "type": "image_url", "image_url": { "url": "data:image/png;base64,…" } }
+    { "type": "image_url", "image_url": { "url": "data:image/png;base64,…" }, "role": "reference_image" }
   ]
 }
 ```
 
-支持的 flag：`--ratio`（来自 `aspectRatio`）、`--rs <像素尺寸>`（来自 `1280x720` 形式的 `size`）、`--resolution`、`--dur`、`--seed`、`--audio`。像素尺寸**不会**被折进 `--ratio`——那正是上游会拒绝的写法。
+Seedance 2.x 的参考图带 `role: reference_image`（参考图作为画面元素，不作为首帧）；1.x 没有该 role，仍按首帧发送。支持的 flag：`--ratio`（来自 `aspectRatio`）、`--rs <像素尺寸>`（来自 `1280x720` 形式的 `size`）、`--resolution`、`--dur`、`--seed`、`--audio`。像素尺寸**不会**被折进 `--ratio`——那正是上游会拒绝的写法。
 
 ### 3.4 `google`（Veo）
 
@@ -163,22 +190,22 @@ input_reference=<二进制文件，文件名 reference.png，类型 image/png>
 
 ### 3.5 `minimax`（H3 系列）
 
-`content[]` 多模态数组，恰好一个文本项；源图以 `first_frame` 角色加入：
+`content[]` 多模态数组，恰好一个文本项；参考图以 `role: reference_image`（多模态参考生视频）加入，图片作为画面里的元素出现，不会成为任何一帧：
 
 ```json
 {
   "model": "…",
   "content": [
     { "type": "text", "text": "…" },
-    { "type": "image_url", "image_url": { "url": "data:image/png;base64,…" }, "role": "first_frame" }
+    { "type": "image_url", "image_url": { "url": "data:image/png;base64,…" }, "role": "reference_image" }
   ],
   "resolution": "768P",
   "duration": 6,
-  "ratio": "16:9"
+  "ratio": "adaptive"
 }
 ```
 
-`resolution` / `duration` / `ratio` 是必填项，模型未声明时路由器填入 `768P` / `6` / `16:9`（最小可用档位）。图生视频的 `ratio` 一律为 `adaptive`（比例取自首帧）。有 `generate_audio` 布尔开关。
+`resolution` / `duration` / `ratio` 是必填项，模型未声明时路由器填入 `768P` / `6` / `16:9`（最小可用档位）。参考模式的 `ratio` 可以显式指定，未指定时为 `adaptive`。有 `generate_audio` 布尔开关。
 
 ### 3.6 `vidu`
 
@@ -349,14 +376,15 @@ model video.generationDefaults  ←  model video.overrides  ←  调用参数
 ### 6.1 指纹与去重
 
 ```text
-fingerprint = SHA256(providerKey, baseUrl, protocol, modelId,
-                     mode, 实际参数, prompt, 源图哈希, resubmit)
+fingerprint = SHA256(providerKey, baseUrl, scriptId, scriptHash, modelId,
+                     mode, 实际参数, prompt, 源图哈希, watermark, resubmit)
 ```
 
 - `createIfAbsent(fingerprint)` 原子占位；**只有 `created: true` 的那一次才允许发出唯一一次付费 POST**。
 - 同指纹再次调用直接查询旧任务，不新建。
 - 只有 `resubmit: true` 才绕过指纹（用户明确要求再付一次）。`sessionId` 不参与指纹。
-- 协议从「协议 + 请求格式」简化为「协议」后，指纹不再包含格式字段，旧版本记录的指纹与新记录不会匹配。已提交的任务仍能按记录里的 protocol 查询 / 重试下载（不会重复付费），但用同样的参数重新点一次生成会视为新任务。
+- 参考图按 `reference_image` 发送的路由会在指纹里带上 `referenceImage: true`，不会续用旧版本以首帧发起的任务记录。
+- 协议简化为脚本后，旧版本记录的指纹（含旧 `protocol` 字段、无 `scriptHash`）与新记录不会匹配。已提交的任务仍能按记录里的旧 protocol（即内置脚本 id）/ 提交时的脚本源码查询与重试下载（不会重复付费），但用同样的参数重新点一次生成会视为新任务。
 
 每次创建请求还会在任务记录里留下 `submit: { form, fields }`——**只有字段名**（`model`、`prompt`、`input_reference` …），从不含 prompt 或 base64 图片。生成记录会在结果里显示这行字段列表，中转站悄悄丢掉参考图时能直接看出来；提交失败（含 400）时同样会记录。
 
@@ -616,6 +644,6 @@ sub2api（`Wei-Shaw/sub2api`，v0.2.x）把它自己的密钥摆在一层 Grok �
 
 - `custom-json` 不支持自定义 HMAC / OAuth、多步骤素材上传、WebSocket，也不支持非 GET 的状态查询和值模板（例如 `"5s"` 这类需要单位后缀的字段、`Token ` 这类需要值前缀的认证）——这些情形需要专用协议。
 - 只接受**本地文件 / 对话附件**作为参考图；不能直接使用仅接受公网 URL 的参考素材接口（`openai-videos` 默认把 data URL 转成上传文件、`openaiReference: json` 时作为 JSON 字符串，其他协议直接把 data URL 传给上游）。
-- 一次生成只支持**一张**参考图，因此 DashScope 的 `last_frame` / `reference_image` 与 Veo 的 `referenceImages[]`（最多 3 张）暂未开放。
+- 一次生成只支持**一张**参考图：支持 `reference_image` 的模型（MiniMax H3、DashScope 参考模型、Seedance 2.x）把它作为画面元素发送，其余协议仍把它作为首帧；`last_frame`、多张参考图与 Veo 的 `referenceImages[]`（最多 3 张）暂未开放。
 - `stability` 只支持图生视频；`custom-json` 的状态查询固定 GET。
 - 能力勾选不能绕过接口限制：勾了 i2v 但协议不支持时仍然报错（例如 `stability` + t2v）。

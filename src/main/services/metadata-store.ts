@@ -40,7 +40,11 @@ export interface ModelMeta {
     video?: { t2v?: boolean; i2v?: boolean }
   }
   /** Mirror of the model's models.json `video` block; written for older builds. */
-  media?: import('@shared/video/types').VideoModelMedia
+  media?: import('@shared/video/types').VideoModelMedia & {
+    /** Mirrored image script choice (the models.json `image` block is the source of truth). */
+    imageScriptId?: string
+    imageScript?: string
+  }
   createdAt?: number
   updatedAt?: number
 }
@@ -73,6 +77,8 @@ export interface AppMetadata {
   builtinSkills: BuiltinSkillOwnershipManifest
   /** Codex's Fast: priority processing on the models that offer it. */
   fastMode?: boolean
+  /** Media call script library (shared by models); builtin ids can be hidden. */
+  mediaScripts?: import('@shared/media-scripts').MediaScriptLibrary
 }
 
 const DEFAULTS: AppMetadata = {

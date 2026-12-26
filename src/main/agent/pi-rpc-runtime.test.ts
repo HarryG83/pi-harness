@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { crc32, deflateSync } from 'node:zlib'
 import http from 'node:http'
 import net from 'node:net'
 import type { SessionService } from '../sessions/session-service'
@@ -23,6 +24,8 @@ import { openaiProvider } from '@earendil-works/pi-ai/providers/openai'
 import { managedProviderApiKey, secretStore } from '../security/secret-store'
 import { loadManagedProviderKeys } from '../pi/managed-provider-keys'
 import type { ProviderAdvancedSettings } from '@shared/providers/advanced-settings'
+import type { ImageHostSettings, ImageUploadRequest } from '@shared/agent-settings/image-host'
+import type { ReferenceImageUploader } from '../agent-settings/reference-image-upload'
 
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 const bundledRoot = path.resolve('resources/runtimes', `${process.platform}-${process.arch}`)
@@ -47,6 +50,7 @@ native('official standalone Pi with independent Node', () => {
   let summaryMinOutput = 0
   let accounts: ChatGptAccount[] = []
   let advanced: ProviderAdvancedSettings | undefined
+  let imageHost: ReferenceImageUploader | undefined
   const fetchResponses = vi.fn<ChatGptAccounts['fetchResponses']>()
   const forward = vi.fn(
     async (
@@ -69,6 +73,7 @@ native('official standalone Pi with independent Node', () => {
     summaryMinOutput = 0
     accounts = []
     advanced = undefined
+    imageHost = undefined
     fetchResponses.mockReset()
     forward.mockClear()
     server = http.createServer(async (request, response) => {
@@ -194,6 +199,9 @@ native('official standalone Pi with independent Node', () => {
           return file
         },
         getPrompt: () => 'Desktop workspace context fixture'
+      },
+      get imageHost() {
+        return imageHost
       }
     })
   })
@@ -567,6 +575,7 @@ export default function (pi) {
 
     expect(requests.length).toBe(1)
     expect(JSON.stringify(requests)).toContain('Desktop workspace context fixture')
+    expect(JSON.stringify(requests[0])).toContain('data:image/png;base64,')
     const file = paths.get(started.sessionId)!
     const entries = (await fs.readFile(file, 'utf8'))
       .trim()
@@ -583,6 +592,99 @@ export default function (pi) {
       (await runtime.getSession(started.sessionId)).entries.some((e) => e.role === 'assistant')
     ).toBe(true)
     await runtime.abort(started.sessionId)
+  }, 60_000)
+
+  it('uploads attached images and sends their hosted URLs to the model', async () => {
+    const upload = vi.fn(async (input: ImageUploadRequest) => ({
+      url: `https://cdn.test/${input.name}.png`,
+      key: input.name,
+      bytes: 4
+    }))
+    imageHost = {
+      settings: vi.fn(async () => ({ enabled: true }) as ImageHostSettings),
+      upload
+    }
+    const started = await runtime.startSession({ cwd, provider: 'fixture', modelId: 'fixture' })
+    runtime.subscribe(started.sessionId, (event) => events.push(event))
+    const image = {
+      type: 'image' as const,
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      mimeType: 'image/png'
+    }
+    await runtime.prompt(started.sessionId, 'Look at this image', { images: [image] })
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'prompt.completed')).toBe(true), {
+      timeout: 20_000
+    })
+
+    expect(upload).toHaveBeenCalledWith({
+      base64: image.data,
+      mimeType: 'image/png',
+      name: 'image-1'
+    })
+    expect(JSON.stringify(requests[0])).toContain('https://cdn.test/image-1.png')
+    expect(JSON.stringify(requests[0])).not.toContain('data:image/png;base64,')
+    await runtime.abort(started.sessionId)
+  }, 60_000)
+
+  it('hosts the normalized bytes Pi sends for oversized attachments', async () => {
+    const upload = vi.fn(async (input: ImageUploadRequest) => ({
+      url: `https://cdn.test/${input.name}.png`,
+      key: input.name,
+      bytes: input.base64.length
+    }))
+    imageHost = {
+      settings: vi.fn(async () => ({ enabled: true }) as ImageHostSettings),
+      upload
+    }
+    const started = await runtime.startSession({ cwd, provider: 'fixture', modelId: 'fixture' })
+    runtime.subscribe(started.sessionId, (event) => events.push(event))
+    const oversized = pngFixture(2100, 1)
+    const image = { type: 'image' as const, data: oversized.toString('base64'), mimeType: 'image/png' }
+    await runtime.prompt(started.sessionId, 'Resize this image', { images: [image] })
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'prompt.completed')).toBe(true), {
+      timeout: 20_000
+    })
+
+    expect(upload).toHaveBeenCalledTimes(1)
+    const uploaded = upload.mock.calls[0]![0] as ImageUploadRequest
+    expect(uploaded.name).toBe('image-1')
+    expect(uploaded.base64).not.toBe(image.data)
+    expect(JSON.stringify(requests[0])).toContain('https://cdn.test/image-1.png')
+    expect(JSON.stringify(requests[0])).not.toContain('data:image/png;base64,')
+    await runtime.stopSession(started.sessionId)
+  }, 60_000)
+
+  it('hosts images from earlier history that have no upload mapping yet', async () => {
+    const started = await runtime.startSession({ cwd, provider: 'fixture', modelId: 'fixture' })
+    runtime.subscribe(started.sessionId, (event) => events.push(event))
+    const image = {
+      type: 'image' as const,
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      mimeType: 'image/png'
+    }
+    await runtime.prompt(started.sessionId, 'First turn with an image', { images: [image] })
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'prompt.completed')).toBe(true), {
+      timeout: 20_000
+    })
+    expect(JSON.stringify(requests[0])).toContain('data:image/png;base64,')
+
+    const upload = vi.fn(async (input: ImageUploadRequest) => ({
+      url: `https://cdn.test/${input.name}.png`,
+      key: input.name,
+      bytes: 4
+    }))
+    imageHost = {
+      settings: vi.fn(async () => ({ enabled: true }) as ImageHostSettings),
+      upload
+    }
+    await runtime.prompt(started.sessionId, 'Second turn about the history')
+    await vi.waitFor(() => expect(events.filter((e) => e.type === 'prompt.completed').length === 2).toBe(true), {
+      timeout: 20_000
+    })
+
+    expect(JSON.stringify(requests[1])).toContain('https://cdn.test/')
+    expect(JSON.stringify(requests[1])).not.toContain('data:image/png;base64,')
+    await runtime.stopSession(started.sessionId)
   }, 60_000)
 
   it('resolves a vault reference in both native Pi entry points without writing the key to JSON', async () => {
@@ -1666,3 +1768,27 @@ describe('PiRpcRuntime no-progress watchdog', () => {
     expect(runtime.listRunning()).toEqual([])
   }, 15_000)
 })
+
+function pngFixture(width: number, height: number): Buffer {
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(data.length)
+    const name = Buffer.from(type, 'ascii')
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(Buffer.concat([name, data])) >>> 0)
+    return Buffer.concat([length, name, data, crc])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 2
+  const scanlines = Buffer.alloc((width * 3 + 1) * height)
+  return Buffer.concat([
+    signature,
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(scanlines)),
+    chunk('IEND', Buffer.alloc(0))
+  ])
+}

@@ -15,6 +15,7 @@ export const providerAccountsEn = {
   subscriptionAccounts: 'Subscriptions',
   catalogGroup: {
     partner: 'Partners',
+    'infinite-canvas': 'infinite-canvas',
     subscription: 'Subscriptions',
     vendor: 'Vendors',
     relay: 'Relays',
@@ -30,6 +31,7 @@ export const providerAccountsEn = {
   },
   catalogHint: {
     partner: 'Services that sponsor this app',
+    'infinite-canvas': 'Recommended channels from infinite-canvas',
     subscription: 'Account sign-in and subscription options',
     vendor: 'The makers’ own APIs',
     relay: 'One key, many models',
@@ -308,6 +310,7 @@ export const providerAccountsZh: typeof providerAccountsEn = {
   subscriptionAccounts: '订阅账户',
   catalogGroup: {
     partner: '合作伙伴',
+    'infinite-canvas': 'infinite-canvas',
     subscription: '订阅',
     vendor: '供应商',
     relay: '中转',
@@ -323,6 +326,7 @@ export const providerAccountsZh: typeof providerAccountsEn = {
   },
   catalogHint: {
     partner: '赞助 Pi-Harness 的服务',
+    'infinite-canvas': 'infinite-canvas 推荐的供应商',
     subscription: '账户登录与订阅接入',
     vendor: '模型厂商的 API',
     relay: '一个密钥，多家模型',

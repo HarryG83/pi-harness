@@ -202,7 +202,9 @@ export async function loadDevelopmentPacks(
               (style) =>
                 manifest.variants.some((variant) => variant.id === style || variant.skinId === style) ||
                 themePackForStyle(style) === manifest.id
-            ) ?? 'none'
+            ) ??
+            manifest.variants[0]?.id ??
+            'none'
         }
         continue
       }

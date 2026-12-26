@@ -7,12 +7,10 @@ import { expect, test } from './fixtures'
 
 test('media page exposes Video beside Images and explains an empty catalog', async ({ page }) => {
   const links = page.getByTestId('app-navigation-rail').locator('nav a')
-  await expect(links.nth(1)).toHaveAttribute('href', '#/media')
-  await links.nth(1).click()
-  await expect(page).toHaveURL(/#\/media\/prompt$/)
-  await expect(page.getByTestId('media-tab-prompt')).toHaveClass(/is-active/)
-
-  await page.getByTestId('media-tab-image').click()
+  await expect(links.nth(2)).toHaveAttribute('href', '#/media')
+  await links.nth(2).click()
+  await expect(page).toHaveURL(/#\/media\/image$/)
+  await expect(page.getByTestId('media-tab-image')).toHaveClass(/is-active/)
   await expect(page).toHaveURL(/#\/media\/image$/)
   await expect(page.getByTestId('media-tab-image')).toHaveClass(/is-active/)
 
@@ -204,9 +202,10 @@ test('generates a video once per fingerprint and plays it from the media protoco
     await expect(studio.getByTestId('video-studio-attach')).toBeDisabled()
 
     const prompt = studio.getByTestId('video-studio-prompt')
-    await prompt.fill('a slow push-in through neon rain, 16:9, 1080p, 8s')
-    await expect(studio.getByTestId('video-studio-chip-aspectRatio')).toContainText('16:9')
+    // openai-videos takes one size hint: 1080p alone, without an aspect ratio.
+    await prompt.fill('a slow push-in through neon rain, 1080p, 8s')
     await expect(studio.getByTestId('video-studio-chip-resolution')).toContainText('1080p')
+    await expect(studio.getByTestId('video-studio-chip-aspectRatio')).toHaveCount(0)
     await expect(studio.getByTestId('video-studio-chip-duration')).toContainText('8秒')
     await expect(studio.getByTestId('video-studio-generate')).toBeEnabled()
     await studio.getByTestId('video-studio-generate').click()
@@ -230,7 +229,7 @@ test('generates a video once per fingerprint and plays it from the media protoco
     expect(JSON.parse(posts[0]!.body)).toMatchObject({
       model: 'sora-2',
       seconds: '8',
-      size: '1920x1080'
+      size: '1080p'
     })
     await expect(thread.locator('figcaption code')).toContainText('pi-video-out-')
     // The video states which model produced it and when, under the player.
@@ -253,7 +252,7 @@ test('generates a video once per fingerprint and plays it from the media protoco
 
     // Same prompt and parameters: the router must query the existing task
     // instead of paying for a second create POST.
-    await prompt.fill('a slow push-in through neon rain, 16:9, 1080p, 8s')
+    await prompt.fill('a slow push-in through neon rain, 1080p, 8s')
     await studio.getByTestId('video-studio-generate').click()
     await expect(page.getByTestId('video-studio-running')).toHaveCount(0, { timeout: 60_000 })
     expect(requests.filter((entry) => entry.method === 'POST')).toHaveLength(1)

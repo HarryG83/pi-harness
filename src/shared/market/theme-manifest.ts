@@ -1,7 +1,8 @@
+import { themeSceneSchema, type ThemeScene } from './theme-scene'
 import { marketFileUrl, type MarketUrlKind } from './urls'
 
 const PACK_ID = /^[a-z0-9][a-z0-9-]*$/
-const STYLE_ID = /^[A-Za-z][A-Za-z0-9]*$/
+const STYLE_ID = /^[A-Za-z][A-Za-z0-9]{0,63}$/
 const SKIN_ID = /^[a-z0-9][a-z0-9-]*$/
 const ASSET = /^(?:[\w][\w.-]*)(?:\/[\w][\w.-]*)*$/
 const CSS_VAR = /^--[a-z0-9-]+$/
@@ -17,6 +18,7 @@ export interface ThemePackVariant {
   frameHeight: number
   portraitAsset?: string
   startup?: boolean
+  scene?: ThemeScene
   cssImages?: Record<string, string>
 }
 
@@ -90,6 +92,7 @@ export function validateThemePackManifest(value: unknown): ThemePackManifest {
       frameHeight: raw['frameHeight'] as number
     }
     if (raw['portraitAsset'] !== undefined) variant.portraitAsset = asset(raw['portraitAsset'], 'portrait')
+    if (raw['scene'] !== undefined) variant.scene = themeSceneSchema.parse(raw['scene'])
     if (raw['startup'] !== undefined) {
       if (typeof raw['startup'] !== 'boolean') throw new Error('Invalid theme startup flag')
       variant.startup = raw['startup']
@@ -137,6 +140,16 @@ export function declaredThemeAssets(manifest: ThemePackManifest): Set<string> {
   for (const variant of manifest.variants) {
     if (variant.portraitAsset) files.add(variant.portraitAsset)
     for (const file of Object.values(variant.cssImages ?? {})) files.add(file)
+  }
+  for (const variant of manifest.variants) {
+    if (!variant.scene) continue
+    for (const track of variant.scene.audio?.tracks ?? []) files.add(track.file)
+    for (const layer of Object.values(variant.scene.layers)) if (layer) files.add(layer)
+    for (const item of variant.scene.items) {
+      files.add(item.image)
+      if (item.clear) files.add(item.clear)
+      files.add(item.thumbnail)
+    }
   }
   for (const file of Object.values(manifest.startup ?? {})) files.add(file)
   return files

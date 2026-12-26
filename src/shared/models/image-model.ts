@@ -12,7 +12,8 @@ export const IMAGE_MODEL_SIZES = [
 ] as const
 
 export type ImageModelSize = (typeof IMAGE_MODEL_SIZES)[number]
-export const IMAGE_QUALITIES = ['auto', 'low', 'medium', 'high'] as const
+/** Quality levels the media menu understands; a script decides which ones it forwards. */
+export const IMAGE_QUALITIES = ['auto', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ImageQuality = (typeof IMAGE_QUALITIES)[number]
 
 export function isGptImageModel(modelId: string): boolean {

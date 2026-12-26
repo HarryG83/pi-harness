@@ -57,7 +57,9 @@ async function repairSettings(userData: string, defaults: AppSettings): Promise<
       ? (source as Record<string, unknown>)
       : {}
   const next = { ...defaults } as Record<string, unknown>
-  for (const key of Object.keys(defaults)) {
+  // Optional settings (e.g. themeScenes) are absent from defaults, so iterate the
+  // stored keys too: otherwise a repair silently deletes them on every launch.
+  for (const key of new Set([...Object.keys(defaults), ...Object.keys(current)])) {
     if (!(key in current)) continue
     const result = appSettingsPatchSchema.safeParse({ [key]: current[key] })
     if (result.success) next[key] = (result.data as Record<string, unknown>)[key]

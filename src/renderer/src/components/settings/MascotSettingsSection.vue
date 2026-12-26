@@ -6,15 +6,19 @@ import { toast } from 'vue-sonner'
 import { Check, CircleOff, FolderPlus, KeyRound, Upload } from '@lucide/vue'
 import { themePackForStyle } from '@shared/market/style-packs'
 import { humanizeSlug } from '@renderer/market/display'
+import { marketFileUrl } from '@shared/market/urls'
 import { DEFAULT_MASCOT_STYLE, MASCOT_STYLES, type MascotStyle } from '@shared/constants/mascot'
 import Button from '@renderer/components/ui/Button.vue'
 import Input from '@renderer/components/ui/Input.vue'
 import Switch from '@renderer/components/ui/Switch.vue'
+import ThemeSceneSettings from './ThemeSceneSettings.vue'
 import PropertyRow from '@renderer/components/ui/PropertyRow.vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { MASCOT_IMAGES } from '@renderer/utils/mascot-images'
 import {
+  activeThemeScene,
   installRevision,
+  installedThemeVariants,
   themeAssetsReady,
   themeCardPreview,
   themePackInstalled
@@ -40,16 +44,42 @@ watch(installRevision, () => {
 
 const mascotOptions = computed(() => {
   void installRevision.value
-  return MASCOT_STYLES.map((style) => {
-    const image = MASCOT_IMAGES[style]
+  const known = new Set<string>(MASCOT_STYLES)
+  const builtIns = MASCOT_STYLES.map((style) => {
+    const image = MASCOT_IMAGES[style] ?? null
     return {
-      value: style,
+      value: style as MascotStyle,
       image,
       preview: themeCardPreview(style, image, Boolean(failedPreviews.value[style])),
       label: t(`settings.mascot${style[0].toUpperCase()}${style.slice(1)}`),
       description: t(`settings.mascot${style[0].toUpperCase()}${style.slice(1)}Hint`)
     }
   })
+  const dynamic = installedThemeVariants()
+    .filter((variant) => !known.has(variant.id))
+    .map((variant) => {
+      let image: string | null = null
+      const asset = variant.portraitAsset ?? variant.preview
+      if (asset) {
+        try {
+          image = marketFileUrl('theme', variant.packId, asset)
+        } catch {
+          image = null
+        }
+      }
+      return {
+        value: variant.id as MascotStyle,
+        image,
+        preview: themeCardPreview(
+          variant.id,
+          image,
+          Boolean(failedPreviews.value[variant.id])
+        ),
+        label: variant.name ?? humanizeSlug(variant.id),
+        description: variant.packDescription ?? ''
+      }
+    })
+  return [...builtIns, ...dynamic]
 })
 
 const visibleMascotOptions = computed(() =>
@@ -91,6 +121,7 @@ const mascotCards = computed<MascotCard[]>(() => {
   return cards
 })
 
+const scene = computed(() => activeThemeScene(draft.value))
 const themeControlsVisible = computed(() => {
   void installRevision.value
   return draft.value.mascotStyle !== 'none' && themePackInstalled(draft.value.mascotStyle)
@@ -104,13 +135,12 @@ const themePackMissing = computed(() => {
   return draft.value.mascotStyle !== 'none' && !themePackInstalled(draft.value.mascotStyle)
 })
 
-/** Whole minutes kept as local text so clearing the field does not reset the draft. */
+/** Whole minutes in the UI; an empty field keeps the stored value until blur restores it. */
 const petSleepMinutesStr = ref(String(draft.value.petSleepMinutes))
 
 function onPetSleepMinutesInput(text: string): void {
   petSleepMinutesStr.value = text
   const minutes = parseInt(text, 10)
-  // An empty or non-numeric field keeps the stored value until blur restores it.
   if (!Number.isFinite(minutes)) return
   draft.value.petSleepMinutes = Math.min(120, Math.max(1, minutes))
 }
@@ -131,7 +161,8 @@ function variantLabel(card: MascotCard, variant: MascotOption): string {
   return rest || variant.label
 }
 
-function selectMascot(style: MascotStyle): void {  draft.value.mascotStyle = style
+function selectMascot(style: MascotStyle): void {
+  draft.value.mascotStyle = style
   draft.value.customSkinId = null
 }
 
@@ -318,12 +349,13 @@ async function unlockMascot(): Promise<void> {
           >
             <div class="mascot-option-preview bg-[var(--bg-window)]/45">
               <img
-                v-if="card.current.preview === 'image'"
+                v-if="card.current.preview === 'image' || card.current.preview === 'scene'"
                 :key="`${card.current.value}:${installRevision}`"
                 :src="card.current.image || undefined"
                 alt=""
                 loading="lazy"
                 class="mascot-option-image"
+                :class="{ 'mascot-scene-preview': card.current.preview === 'scene' }"
                 @error="failedPreviews[card.current.value] = true"
               />
               <div
@@ -435,8 +467,10 @@ async function unlockMascot(): Promise<void> {
             </span>
           </div>
         </div>
-      </template>      <div
-        v-if="themeControlsVisible"
+      </template>
+      <ThemeSceneSettings v-if="scene" :pack-id="scene.packId" :scene="scene.scene" />
+      <div
+        v-else-if="themeControlsVisible"
         data-testid="mascot-theme-controls"
         class="mt-3 divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border-subtle)]"
       >
@@ -568,6 +602,12 @@ async function unlockMascot(): Promise<void> {
   margin-inline: auto;
   object-fit: cover;
   object-position: center top;
+}
+
+.mascot-scene-preview {
+  max-width: none;
+  object-fit: contain;
+  object-position: center;
 }
 
 .mascot-option-copy {

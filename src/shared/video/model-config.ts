@@ -54,6 +54,8 @@ export function mergeVideoModelConfig(
 /** Reads back only what the writer manages; the rest of the block is preserved. */
 const MEDIA_KEYS = [
   'protocol',
+  'scriptId',
+  'script',
   'timeoutMs',
   'maxPromptLength',
   'generationDefaults',

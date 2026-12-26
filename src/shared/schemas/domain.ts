@@ -6,7 +6,7 @@
  */
 
 import { z } from 'zod'
-import { IMAGE_MODEL_SIZES, IMAGE_QUALITIES } from '../models/image-model'
+import { IMAGE_QUALITIES } from '../models/image-model'
 import { providerAdvancedSchema } from '../providers/advanced-settings'
 import { piApiTypeSchema, piInputTypeSchema, piThinkingLevelSchema } from './pi'
 import { providerKeySchema } from './common'
@@ -139,23 +139,52 @@ export const setCapabilitiesSchema = z
   })
   .strict()
 
+const imageReferenceSchema = z
+  .object({
+    mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+    base64: z.string().min(1).max(28_000_000),
+    fileName: z.string().trim().min(1).max(255)
+  })
+  .strict()
+
 export const imageModelRequestSchema = z
   .object({
     providerKey: providerKeySchema,
     modelId: z.string().trim().min(1).max(256),
     prompt: z.string().trim().min(1).max(8_000),
-    size: z.enum(IMAGE_MODEL_SIZES).optional(),
+    /** Pixel size like 1024x1024; the selected script validates the exact bounds. */
+    size: z
+      .string()
+      .regex(/^\d{2,5}x\d{2,5}$/, 'size must look like 1024x1024')
+      .optional(),
     quality: z.enum(IMAGE_QUALITIES).optional(),
-    sourceImage: z
+    /** Aspect hint for scripts that translate it instead of taking pixels. */
+    ratio: z
+      .string()
+      .regex(/^\d{1,2}:\d{1,2}$/, 'ratio must look like 16:9')
+      .optional(),
+    resolution: z
+      .string()
+      .regex(/^(?:\d{3,4}p|[248]k|\d{3,4}x\d{3,4})$/i, 'resolution must look like 1K, 2K, 720p or 1920x1080')
+      .optional(),
+    count: z.number().int().min(1).max(15).optional(),
+    background: z.enum(['transparent', 'opaque', 'auto']).optional(),
+    /** Single reference kept for older callers; `images` is the list form. */
+    sourceImage: imageReferenceSchema.optional(),
+    images: z.array(imageReferenceSchema).max(15).optional(),
+    maskImage: z
       .object({
-        mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
-        base64: z.string().min(1).max(28_000_000),
-        fileName: z.string().trim().min(1).max(255)
+        mimeType: z.literal('image/png'),
+        base64: z.string().min(1).max(28_000_000)
       })
       .strict()
       .optional()
   })
   .strict()
+  .refine((input) => !input.maskImage || Boolean(input.sourceImage) || Boolean(input.images?.length), {
+    message: 'An edit mask requires a source image',
+    path: ['maskImage']
+  })
 
 export const backupIdSchema = z
   .string()

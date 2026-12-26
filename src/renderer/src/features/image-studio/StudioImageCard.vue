@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue'
-import { Download, Trash2 } from '@lucide/vue'
+import { Brush, Download, Trash2 } from '@lucide/vue'
 import IconButton from '@renderer/components/ui/IconButton.vue'
 import MediaGenerationMeta from '@renderer/components/media/MediaGenerationMeta.vue'
 import type { StudioImage } from './library'
 import { imageDownloadName } from './image-files'
 
 const props = defineProps<{ work: StudioImage; assistantName?: string }>()
-const emit = defineEmits<{ preview: []; remove: [] }>()
+const emit = defineEmits<{ preview: []; remove: []; markup: [] }>()
 const url = URL.createObjectURL(props.work.image)
 const filename = imageDownloadName(props.work.modelId, props.work.createdAt, props.work.image.type)
 onBeforeUnmount(() => URL.revokeObjectURL(url))
@@ -36,6 +36,13 @@ onBeforeUnmount(() => URL.revokeObjectURL(url))
         <span v-if="work.fallbackModelId" class="image-turn__svg-badge">{{
           $t('imageStudio.svgFallback')
         }}</span>
+        <IconButton
+          :label="$t('imageStudio.markup')"
+          data-testid="studio-image-markup"
+          @click="emit('markup')"
+        >
+          <Brush class="size-4" />
+        </IconButton>
         <a
           :href="url"
           :download="filename"

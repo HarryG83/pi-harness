@@ -20,6 +20,9 @@ export const IPC_INVOKE = {
   agentSettingsMcpRemove: invoke('agent-settings:mcp:remove'),
   agentSettingsWebSearchGet: invoke('agent-settings:web-search:get'),
   agentSettingsWebSearchSave: invoke('agent-settings:web-search:save'),
+  agentSettingsImageHostGet: invoke('agent-settings:image-host:get'),
+  agentSettingsImageHostSave: invoke('agent-settings:image-host:save'),
+  agentSettingsImageHostUpload: invoke('agent-settings:image-host:upload'),
   voiceSettingsGet: invoke('voice:settings:get'),
   voiceSettingsSave: invoke('voice:settings:save'),
   voiceSettingsReset: invoke('voice:settings:reset'),
@@ -53,6 +56,8 @@ export const IPC_INVOKE = {
   runtimeUpdate: invoke('runtime:update'),
   runtimeRollback: invoke('runtime:rollback'),
   runtimePick: invoke('runtime:pick'),
+  freeCanvasShow: invoke('free-canvas:show'),
+  freeCanvasHide: invoke('free-canvas:hide'),
   intelligenceViewer: invoke('intelligence:viewer'),
   intelligenceMap: invoke('intelligence:map'),
   intelligenceAnalyze: invoke('intelligence:analyze'),
@@ -174,6 +179,11 @@ export const IPC_INVOKE = {
   mediaListProjects: invoke('media:list-projects'),
   mediaAddProject: invoke('media:add-project'),
   mediaRemoveProject: invoke('media:remove-project'),
+  // media call script library (shared by image/video models)
+  mediaScriptList: invoke('media:scripts:list'),
+  mediaScriptSave: invoke('media:scripts:save'),
+  mediaScriptRemove: invoke('media:scripts:remove'),
+  mediaScriptRestore: invoke('media:scripts:restore'),
 
   // video generation (async tasks; create POST is never retried)
   videoGenerate: invoke('video:generate'),
@@ -475,6 +485,7 @@ export const IPC_EVENT = {
   voiceEvent: 'pi-harness:voice:event',
   architectureSelected: 'architecture:selected',
   architectureControl: 'architecture:control-event',
+  freeCanvasFailed: 'free-canvas:failed',
   freeModelsChanged: 'pi-harness:event:free-models-changed',
   configChanged: 'pi-harness:event:config-changed',
   piEnvironmentChanged: 'pi-harness:event:pi-env-changed',

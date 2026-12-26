@@ -182,19 +182,16 @@ test.describe('Models', () => {
 
     const dialog = page.getByRole('dialog')
     const modelId = await dialog.getByLabel(/模型 ID|Model ID/).inputValue()
-    // A media capability brings its paid-request timeout with it.
-    await expect(dialog.getByTestId('model-media-timeout')).toHaveCount(0)
+    // A media model's configuration is the infinite-canvas shape only: the
+    // capability and its call script. No per-model parameters or limits.
     await dialog.getByTestId('model-media-video').click({ force: true })
     await expect(dialog.getByTestId('model-media-video')).toBeChecked()
-    await expect(dialog.getByTestId('model-video-t2v')).toBeChecked()
-    await expect(dialog.getByTestId('model-media-timeout')).toBeVisible()
-    await dialog.getByTestId('model-media-timeout').fill('180')
-    // A video model also carries the prompt ceiling the vendor enforces.
-    await expect(dialog.getByTestId('model-prompt-limit')).toBeVisible()
-    await dialog.getByTestId('model-prompt-limit').fill('1800')
-    // Accepted values are the model's own, not a shared vendor list.
-    await dialog.getByTestId('model-video-constraint-duration').fill('30')
-    await dialog.getByTestId('model-video-constraint-aspect-ratio').fill('16:9, 9:16')
+    await expect(dialog.getByTestId('model-video-protocol')).toBeVisible()
+    await expect(dialog.getByTestId('model-video-t2v')).toHaveCount(0)
+    await expect(dialog.getByTestId('model-media-timeout')).toHaveCount(0)
+    await expect(dialog.getByTestId('model-prompt-limit')).toHaveCount(0)
+    await expect(dialog.getByTestId('model-video-constraint-duration')).toHaveCount(0)
+    await expect(dialog.getByTestId('model-video-default-size')).toHaveCount(0)
 
     await dialog.getByRole('button', { name: /保存|Save/ }).click()
     await expect(dialog).toHaveCount(0)
@@ -207,21 +204,19 @@ test.describe('Models', () => {
       async (id) => (await window.piSwitch.models.list()).find((model) => model.modelId === id),
       modelId
     )
-    expect(saved?.capabilities.video).toEqual({ t2v: true, i2v: false })
-    expect((saved?.metadata as { media?: { timeoutMs?: number } }).media?.timeoutMs).toBe(180_000)
-    expect(
-      (saved?.metadata as { media?: { maxPromptLength?: number } }).media?.maxPromptLength
-    ).toBe(1_800)
-    // The configuration is the model's own models.json block.
-    expect(saved?.video?.constraints).toEqual({
-      duration: { values: [30] },
-      aspectRatio: { values: ['16:9', '9:16'] }
-    })
+    // Both directions are allowed, like infinite-canvas' single video capability.
+    expect(saved?.capabilities.video).toEqual({ t2v: true, i2v: true })
+    const media = (saved?.metadata as { media?: Record<string, unknown> }).media ?? {}
+    expect(media.timeoutMs).toBeUndefined()
+    expect(media.maxPromptLength).toBeUndefined()
+    expect(media.protocol).toBeUndefined()
+    expect(saved?.video?.constraints).toBeUndefined()
+    expect(saved?.video?.timeoutMs).toBeUndefined()
     await expect(page.getByTestId('model-test-action')).toHaveCount(testableBefore - 1)
     expect(pageErrors).toEqual([])
   })
 
-  test('carries the openai-videos reference shape and warns about a relayed model', async ({
+  test('selects a video call script from the library and saves only its id', async ({
     page
   }) => {
     const pageErrors: string[] = []
@@ -239,17 +234,13 @@ test.describe('Models', () => {
     const dialog = page.getByRole('dialog')
     const modelId = await dialog.getByLabel(/模型 ID|Model ID/).inputValue()
     await dialog.getByTestId('model-media-video').click({ force: true })
-    // The shape only exists for the protocol that has one.
+    // Per-model vendor switches are gone: the call script decides the shape.
     await expect(dialog.getByTestId('model-video-openai-reference')).toHaveCount(0)
+    await expect(dialog.getByTestId('model-video-relay-hint')).toHaveCount(0)
+    await expect(dialog.getByTestId('model-video-custom-json')).toHaveCount(0)
 
     await dialog.getByTestId('model-video-protocol').getByRole('button').click()
-    await page.getByRole('option', { name: 'openai-videos' }).click()
-    await expect(dialog.getByTestId('model-video-openai-reference')).toBeVisible()
-    // A non-Sora model on /v1/videos is only a relay convention.
-    await expect(dialog.getByTestId('model-video-relay-hint')).toBeVisible()
-
-    await dialog.getByTestId('model-video-openai-reference').getByRole('button').click()
-    await page.getByRole('option', { name: /JSON/ }).click()
+    await page.getByRole('option', { name: 'Videos 协议视频' }).click()
     await dialog.getByRole('button', { name: /保存|Save/ }).click()
     await expect(dialog).toHaveCount(0)
 
@@ -257,9 +248,11 @@ test.describe('Models', () => {
       async (id) => (await window.piSwitch.models.list()).find((model) => model.modelId === id),
       modelId
     )
-    expect(
-      (saved?.metadata as { media?: { protocol?: string; openaiReference?: string } }).media
-    ).toMatchObject({ protocol: 'openai-videos', openaiReference: 'json' })
+    expect(saved?.video?.scriptId).toBe('openai-videos')
+    expect(saved?.video?.protocol).toBeUndefined()
+    expect(saved?.video?.openaiReference).toBeUndefined()
+    expect(saved?.video?.t2v).toBe(true)
+    expect(saved?.video?.i2v).toBe(true)
     expect(pageErrors).toEqual([])
   })
 
@@ -282,8 +275,9 @@ test.describe('Models', () => {
     const dialog = page.getByRole('dialog')
     await dialog.getByTestId('model-media-image').click({ force: true })
     await expect(dialog.getByTestId('model-media-image')).toBeChecked()
-    // Image models share the same paid-request timeout field.
-    await expect(dialog.getByTestId('model-media-timeout')).toBeVisible()
+    // Image models configure only their call script, like infinite-canvas.
+    await expect(dialog.getByTestId('model-image-script')).toBeVisible()
+    await expect(dialog.getByTestId('model-media-timeout')).toHaveCount(0)
     await dialog.getByRole('button', { name: /保存|Save/ }).click()
     await expect(dialog).toHaveCount(0)
 
@@ -418,19 +412,13 @@ test.describe('Models', () => {
     await expect(dialog.getByTestId('models-batch-count')).toContainText('2')
     // Applying nothing keeps Save disabled.
     await expect(dialog.getByTestId('models-batch-apply')).toBeDisabled()
-    // Video routing stays hidden until the batch turns video on.
+    // Batch only flips the capability flags; per-model media params are gone.
     await expect(dialog.getByTestId('models-batch-video-protocol')).toHaveCount(0)
+    await expect(dialog.getByTestId('models-batch-video-i2v')).toHaveCount(0)
+    await expect(dialog.getByTestId('models-batch-timeout')).toHaveCount(0)
 
-    // Video capability plus the routing it needs.
     await dialog.getByTestId('models-batch-video').click()
     await dialog.getByTestId('models-batch-vision').click()
-    await expect(dialog.getByTestId('models-batch-video-protocol')).toBeVisible()
-    await dialog.getByTestId('models-batch-video-protocol').getByRole('button').click()
-    await page.getByRole('option', { name: 'openai-videos' }).click()
-    // The paid-request timeout appears with the media capability it applies to.
-    await dialog.getByTestId('models-batch-video-i2v').click()
-    await dialog.getByTestId('models-batch-timeout').fill('240')
-
     await dialog.getByTestId('models-batch-apply').click()
     await expect(dialog).toHaveCount(0)
     await expect(page.getByTestId('model-flag-video')).toHaveCount(2)
@@ -448,7 +436,7 @@ test.describe('Models', () => {
     for (const model of saved) {
       expect(model.vision).toBe(true)
       expect(model.video).toEqual({ t2v: true, i2v: true })
-      expect(model.media).toMatchObject({ protocol: 'openai-videos', timeoutMs: 240_000 })
+      expect((model.media as { timeoutMs?: number } | undefined)?.timeoutMs).toBeUndefined()
     }
     expect(pageErrors).toEqual([])
   })

@@ -298,6 +298,15 @@ export interface AgentSettingsAPI {
       input: import('./web-search').WebSearchSaveInput
     ): Promise<import('./web-search').WebSearchSettings>
   }
+  imageHost: {
+    get(): Promise<import('./image-host').ImageHostSettings>
+    save(
+      input: import('./image-host').ImageHostSaveInput
+    ): Promise<import('./image-host').ImageHostSettings>
+    upload(
+      input: import('./image-host').ImageUploadRequest
+    ): Promise<import('./image-host').ImageUploadResult>
+  }
   instructions: {
     read(scope: SettingsScope): Promise<InstructionDocument>
     save(input: z.infer<typeof instructionSaveSchema>): Promise<InstructionDocument>

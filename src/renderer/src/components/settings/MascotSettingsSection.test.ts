@@ -98,6 +98,38 @@ describe('MascotSettingsSection', () => {
     wrapper.unmount()
   })
 
+
+  it('shows and selects variants declared by newly installed theme packs', async () => {
+    setInstalledThemeAssets([
+      {
+        packId: 'sakura',
+        name: 'Sakura',
+        description: 'Spring theme',
+        styles: ['sakuraDream', 'sakura-dream'],
+        variants: [
+          {
+            id: 'sakuraDream',
+            skinId: 'sakura-dream',
+            name: 'Sakura Dream',
+            appearance: 'light',
+            portrait: true,
+            accent: '#d85b8a',
+            frameWidth: 640,
+            frameHeight: 960,
+            portraitAsset: 'assets/portrait.png'
+          }
+        ]
+      }
+    ])
+    const { wrapper, draft } = mountSection()
+    const option = wrapper.get('[data-mascot-option="sakuraDream"]')
+    expect(option.text()).toContain('Sakura Dream')
+    await option.trigger('click')
+    expect(draft.value.mascotStyle).toBe('sakuraDream')
+    expect(option.attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+
   it('keeps the typed minutes when the pet sleep field is cleared first', async () => {
     setInstalledThemeAssets([{ packId: 'maid-white', styles: ['maidWhite'] }])
     const { wrapper, draft } = mountSection()

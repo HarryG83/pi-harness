@@ -38,6 +38,10 @@ export type VideoProtocolId = (typeof VIDEO_PROTOCOL_IDS)[number]
 export const VIDEO_MODES = ['t2v', 'i2v'] as const
 export type VideoMode = (typeof VIDEO_MODES)[number]
 
+/** How a reference image is used: a frame of the video or an element of the scene. */
+export const VIDEO_REFERENCE_MODES = ['frames', 'reference'] as const
+export type VideoReferenceMode = (typeof VIDEO_REFERENCE_MODES)[number]
+
 /**
  * How an `openai-videos` create request carries the reference image.
  *
@@ -172,7 +176,12 @@ export const DEFAULT_VIDEO_DURATION_MAX = 60
  * model's `video` key and mirrored in Pi-Harness metadata for older builds.
  */
 export interface VideoModelMedia {
+  /** Legacy selector kept for older configs: the builtin protocol ids are the builtin script ids. */
   protocol?: VideoProtocolId
+  /** Media call script this model uses; an explicit choice beats `protocol`. */
+  scriptId?: string
+  /** Custom script source replacing the builtin script of `scriptId` / `protocol`. */
+  script?: string
   /** Paid request timeout in ms, shared by image and video models. */
   timeoutMs?: number
   /** Vendor prompt ceiling for this video model; absent uses the shared default. */
@@ -220,7 +229,8 @@ export interface VideoTaskView {
   modelId: string
   mode: VideoMode
   prompt: string
-  protocol: VideoProtocolId
+  /** Script (or legacy protocol) that produced the task. */
+  protocol: string
   status: VideoTaskStatus
   lastKnownStatus: VideoUpstreamStatus
   progress: number | null
@@ -258,6 +268,10 @@ export interface VideoGenerationRequest {
   aspectRatio?: string
   duration?: number
   generateAudio?: boolean
+  /** Ask the model to watermark the result; scripts that have no such field ignore it. */
+  watermark?: boolean
+  /** frames: first/last frame; reference: the picture is a scene element (video scripts read options.mode). */
+  videoMode?: VideoReferenceMode
   seed?: number
   /** Only when the user explicitly asked to pay for another generation. */
   resubmit?: boolean
@@ -284,7 +298,7 @@ export interface VideoGenerationResult {
   task: VideoTaskView
   /** Every parameter the router actually sent, with its source. */
   resolved: {
-    protocol: VideoProtocolId
+    protocol: string
     values: Record<string, VideoParameterValue | undefined>
     sources: Record<string, 'default' | 'model' | 'call'>
     omitted: string[]

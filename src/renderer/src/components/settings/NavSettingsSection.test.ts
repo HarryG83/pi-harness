@@ -31,7 +31,9 @@ it('reorders only overflow entries and preserves legacy primary/settings slots',
       'skills',
       'workspace',
       'ai-sessions',
-      'media'
+      'prompt',
+      'media',
+      'canvas'
     ])
     await wrapper.get('[data-testid="nav-order-reset"]').trigger('click')
     expect(draft.value.navOrder).toEqual([
@@ -41,7 +43,9 @@ it('reorders only overflow entries and preserves legacy primary/settings slots',
       'ai-sessions',
       'workspace',
       'skills',
-      'media'
+      'prompt',
+      'media',
+      'canvas'
     ])
   } finally {
     wrapper.unmount()

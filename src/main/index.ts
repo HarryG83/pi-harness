@@ -32,7 +32,9 @@ import {
   userData,
   harnessCheckpointsPath,
   harnessPolicyPath,
-  customSkinsDir
+  customSkinsDir,
+  freeCanvasDataDir,
+  logFilePath
 } from './services/app-paths'
 import { JsonStore } from './services/storage'
 import { UniversalSessionService } from './universal/service'
@@ -47,14 +49,16 @@ import { architectureTools } from './intelligence/tools'
 import { webSearchTools } from './agent-settings/web-search-tool'
 import type { WebSearchSettingsService } from './agent-settings/web-search-service'
 import { ArchitectureViewer } from './intelligence/viewer'
+import { FreeCanvasService } from './free-canvas/free-canvas-service'
 import { canUseArchitectureFullscreen } from './intelligence/fullscreen-permission'
-import { log } from './services/logger'
+import { flushLogFile, log, setLogFilePath } from './services/logger'
 import { BackupService } from './backup/backup-service'
 import { PiConfigService } from './pi/config-service'
 import { createMetadataStore } from './services/metadata-store'
 import { ProviderService } from './services/provider-service'
 import { VideoService } from './services/video/video-service'
 import { PromptStudioService } from './services/prompt-studio/prompt-studio-service'
+import { ImageHostService } from './agent-settings/image-host-service'
 import { PromptHistoryImageCache } from './services/prompt-studio/prompt-history-images'
 import { VideoTaskStore } from './services/video/video-task-store'
 import { VideoTurnCache } from './services/video/video-turn-cache'
@@ -187,7 +191,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   composerFireEnabled: false,
   desktopPet: defaultDesktopPetSettings(),
   navOrder: [...DEFAULT_NAV_ORDER],
-  media: { videoFolder: '', imageFolder: '' }
+  media: { videoFolder: '', imageFolder: '', defaultImageModel: '', defaultVideoModel: '' }
 }
 
 app.setName(APP_NAME)
@@ -229,6 +233,7 @@ async function bootstrap(): Promise<void> {
   PetService.registerScheme()
   registerMediaProtocolScheme()
   initAppPaths(app)
+  setLogFilePath(logFilePath())
 
   if (process.platform === 'win32') {
     try {
@@ -371,7 +376,10 @@ async function bootstrap(): Promise<void> {
   // used by the Configuration Conflict "Compare" view). Safe when Pi is not
   // installed — missing files yield null mtimes (no false conflicts).
   await config.read().catch((err) => log.config.warn('initial config read failed:', err))
-  const providers = new ProviderService(config, metadata)
+  // One shared instance: the settings panel saves through it and the media
+  // studios read the same cached switch, so an enable/disable applies at once.
+  const imageHost = new ImageHostService()
+  const providers = new ProviderService(config, metadata, imageHost)
   await providers
     .removeRetiredOpenCodeProvider(path.join(userData(), 'opencode-free.json'))
     .catch(() => log.config.warn('Could not remove retired provider configuration'))
@@ -395,6 +403,9 @@ async function bootstrap(): Promise<void> {
   await models
     .fillPresetReasoning()
     .catch(() => log.config.warn('Could not fill model thinking levels'))
+  await models
+    .fillCatalogVision()
+    .catch(() => log.config.warn('Could not fill model image input'))
   const freeModels = new FreeModelService(path.join(userData(), 'free-models'), (snapshot) => {
     if (mainWindow && !mainWindow.isDestroyed())
       mainWindow.webContents.send(IPC_EVENT.freeModelsChanged, snapshot)
@@ -463,7 +474,7 @@ async function bootstrap(): Promise<void> {
   const files = new FileService(access)
   const git = new GitService(access)
   const gitCommitMessages = new GitCommitMessageService(config)
-  const promptStudio = new PromptStudioService(config)
+  const promptStudio = new PromptStudioService(config, undefined, imageHost)
   // Reference images of saved prompts: files plus an index, both under user
   // data, so opening a saved prompt can show the references again.
   const promptHistoryImages = new PromptHistoryImageCache(
@@ -510,7 +521,8 @@ async function bootstrap(): Promise<void> {
     settings: settingsStore,
     access,
     projects: mediaProjects,
-    userData: userData()
+    userData: userData(),
+    imageHost
   })
   registerMediaProtocolHandler(video, videoTurnImages)
   providers.useVideoProbe(video)
@@ -660,7 +672,7 @@ async function bootstrap(): Promise<void> {
   smartCompactionGate.configure(() =>
     normalizeSmartCompaction(settingsStore.peek().smartCompaction)
   )
-  const piAgent = new AgentRuntimeService(sessions, desktopHooks, chatGpt, freeModels)
+  const piAgent = new AgentRuntimeService(sessions, desktopHooks, chatGpt, freeModels, imageHost)
   let rpcAgent: PiRpcRuntime | null = null
   const runtimes = new RuntimeManager({
     bundledRoot: app.isPackaged
@@ -699,7 +711,8 @@ async function bootstrap(): Promise<void> {
       normalizeNoProgressTimeoutMs(settingsStore.peek().noProgressTimeoutMs),
     chatGpt,
     freeModels,
-    workspace: desktopHooks
+    workspace: desktopHooks,
+    imageHost
   })
   const harness = new HarnessRuntime(
     process.env.PI_HARNESS_AGENT_MODE === 'sdk' ? new PiHarnessAdapter(piAgent) : rpcAgent,
@@ -917,12 +930,18 @@ async function bootstrap(): Promise<void> {
         : path.resolve(import.meta.dirname, '../../resources/archify'),
       () => mainWindow
     ),
+    freeCanvas: new FreeCanvasService({
+      dataDirectory: freeCanvasDataDir(),
+      getWindow: () => mainWindow,
+      providers: { providers, models, video }
+    }),
     universal,
     universalHandoff,
     settingsStore,
     uiStateStore,
     config,
     providers,
+    imageHost,
     providerGateway,
     chatGpt,
     openRouter,
@@ -1085,6 +1104,7 @@ async function bootstrap(): Promise<void> {
       } finally {
         const results = await Promise.allSettled([
           stopFreeModels,
+          services.freeCanvas.stop(),
           sessions.close(),
           intelligence.close(),
           universal.close(),
@@ -1114,6 +1134,8 @@ async function bootstrap(): Promise<void> {
   app.on('will-quit', () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.destroy()
     mainWindow = null
+    // Give queued log lines a chance to reach main.log before the process exits.
+    void flushLogFile()
   })
 
   app.on('second-instance', () => {

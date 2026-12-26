@@ -14,10 +14,23 @@ import { PROMPT_STUDIO_SPECS, findPromptSpec, resolvePromptSpec } from '@shared/
 import type { PromptStudioDraft } from '@shared/prompt-studio/types'
 
 const sdk = vi.hoisted(() => ({ load: vi.fn(), completeSimple: vi.fn() }))
+const promptLog = vi.hoisted(() => ({
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
+}))
 vi.mock('../../agent/pi-sdk', () => ({ loadPiCodingAgent: sdk.load }))
 vi.mock('../../pi/managed-provider-keys', () => ({
   loadManagedProviderKeys: vi.fn(async () => new Set<string>())
 }))
+const mediaLog = vi.hoisted(() => ({
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
+}))
+vi.mock('../logger', () => ({ log: { prompt: promptLog, media: mediaLog } }))
 
 const draft: PromptStudioDraft = {
   prompt: 'a lone cyclist on a wet street',
@@ -159,6 +172,57 @@ describe('PromptStudioService', () => {
     expect(buildPromptSystem(resolvePromptSpec('flux'), '简体中文')).not.toContain('### 参考图')
   })
 
+  it('defaults still images and the generic spec to the reference procedure once images are attached', async () => {
+    const { fn, calls } = completerOf([JSON.stringify(draft), JSON.stringify(draft), JSON.stringify(draft)])
+    const service = new PromptStudioService({ ...config, modelsPath: () => '' } as never, fn)
+    const images = [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' as const }]
+
+    // Attaching a reference image switches the default from a fresh frame to
+    // the reference procedure, so the writer reads the pictures instead of
+    // inventing a subject.
+    await service.generate({
+      modelSlug: 'flux',
+      description: '按参考图反推人物三视图',
+      targetLanguage: 'zh-CN',
+      images
+    })
+    expect(calls[0]!.system).toContain('工序：参考图是依据，不是编辑对象')
+    expect(calls[0]!.system).not.toContain('工序：先定画面')
+
+    // The generic spec behaves the same way.
+    await service.generate({
+      modelSlug: 'no-such-model',
+      description: '按参考图反推人物三视图',
+      targetLanguage: 'zh-CN',
+      images
+    })
+    expect(calls[1]!.system).toContain('工序：参考图是依据，不是编辑对象')
+
+    // Without images the still-image default stays a fresh frame.
+    await service.generate({
+      modelSlug: 'flux',
+      description: '一只猫',
+      targetLanguage: 'zh-CN'
+    })
+    expect(calls[2]!.system).toContain('工序：先定画面')
+  })
+
+  it('keeps an explicit task choice over the image default', async () => {
+    const { fn, calls } = completerOf([JSON.stringify(draft)])
+    const service = new PromptStudioService({ ...config, modelsPath: () => '' } as never, fn)
+    const images = [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' as const }]
+
+    await service.generate({
+      modelSlug: 'flux',
+      description: '只描述一个空房间',
+      targetLanguage: 'zh-CN',
+      images,
+      task: 'text-to-image'
+    })
+    expect(calls[0]!.system).toContain('工序：先定画面')
+    expect(calls[0]!.system).not.toContain('工序：参考图是依据')
+  })
+
   it('passes the chosen task through to the system prompt', async () => {
     const { fn, calls } = completerOf([JSON.stringify(draft)])
     const service = new PromptStudioService({ ...config, modelsPath: () => '' } as never, fn)
@@ -228,6 +292,74 @@ describe('PromptStudioService', () => {
 
     expect(calls[0]!.model).toBeUndefined()
   })
+
+  it('uploads reference images when image hosting is enabled', async () => {
+    const { fn, calls } = completerOf([JSON.stringify(draft), JSON.stringify(draft)])
+    const imageHost = {
+      settings: vi.fn(async () => ({ enabled: true }) as never),
+      upload: vi.fn(async () => ({
+        url: 'https://cdn.test/reference-1.png',
+        key: 'reference-1.png',
+        bytes: 4
+      }))
+    }
+    const service = new PromptStudioService(
+      { ...config, modelsPath: () => '' } as never,
+      fn,
+      imageHost
+    )
+    const images = [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' as const }]
+
+    await service.generate({
+      modelSlug: 'flux',
+      description: 'a cat',
+      targetLanguage: 'zh-CN',
+      images,
+      task: 'from-reference'
+    })
+    await service.adjust({
+      modelSlug: 'flux',
+      description: 'a cat',
+      targetLanguage: 'zh-CN',
+      result: draft,
+      instruction: 'shorter',
+      images
+    })
+
+    expect(imageHost.upload).toHaveBeenCalledTimes(2)
+    expect(imageHost.upload).toHaveBeenCalledWith({
+      base64: 'iVBORw0KGgo=',
+      mimeType: 'image/png',
+      name: 'reference-1'
+    })
+    expect(calls[0]!.imageUrls).toEqual(['https://cdn.test/reference-1.png'])
+    expect(calls[1]!.imageUrls).toEqual(['https://cdn.test/reference-1.png'])
+  })
+
+  it('keeps base64 references when image hosting is disabled', async () => {
+    const { fn, calls } = completerOf([JSON.stringify(draft)])
+    const imageHost = {
+      settings: vi.fn(async () => ({ enabled: false }) as never),
+      upload: vi.fn()
+    }
+    const service = new PromptStudioService(
+      { ...config, modelsPath: () => '' } as never,
+      fn,
+      imageHost
+    )
+
+    await service.generate({
+      modelSlug: 'flux',
+      description: 'a cat',
+      targetLanguage: 'zh-CN',
+      images: [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' }],
+      task: 'from-reference'
+    })
+
+    expect(imageHost.upload).not.toHaveBeenCalled()
+    expect(calls[0]!.images).toHaveLength(1)
+    expect(calls[0]!.imageUrls).toBeUndefined()
+  })
 })
 
 describe('createModelCompleter', () => {
@@ -283,6 +415,170 @@ describe('createModelCompleter', () => {
     expect(getModel).toHaveBeenCalledWith('openai', 'gpt-5')
     expect(result.providerKey).toBe('openai')
     expect(result.modelId).toBe('gpt-5')
+  })
+
+  it('logs the model, the image count and the image bytes of a request', async () => {
+    promptLog.info.mockClear()
+    stubRuntime(vi.fn(() => ({ input: ['text', 'image'], reasoning: false })))
+    sdk.completeSimple.mockResolvedValue({ content: [{ type: 'text', text: '{"prompt":"a cat"}' }] })
+    const complete = createModelCompleter({
+      getActiveModel: async () => ({ providerKey: 'geeknow', modelId: 'gpt-5.5' }),
+      modelsPath: () => ''
+    })
+
+    await complete({
+      system: 's',
+      user: 'u',
+      images: [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' }]
+    })
+
+    expect(promptLog.info).toHaveBeenCalledWith(
+      'prompt: request started',
+      expect.objectContaining({
+        providerKey: 'geeknow',
+        modelId: 'gpt-5.5',
+        withImages: true,
+        imageCount: 1,
+        imageBytes: 8
+      })
+    )
+    expect(promptLog.info).toHaveBeenCalledWith(
+      'prompt: request finished',
+      expect.objectContaining({ withImages: true, textChars: 18 })
+    )
+  })
+
+  it('uploads references and rewrites the outgoing payload to the hosted URL', async () => {
+    promptLog.info.mockClear()
+    const imageHost = {
+      settings: vi.fn(async () => ({ enabled: true }) as never),
+      upload: vi.fn(async () => ({
+        url: 'https://cdn.test/reference.png',
+        key: 'reference.png',
+        bytes: 4
+      }))
+    }
+    let options: { onPayload?: (payload: unknown) => unknown } | undefined
+    stubRuntime(vi.fn(() => ({ input: ['text', 'image'], reasoning: false })))
+    sdk.completeSimple.mockImplementationOnce(async (_model, _context, next) => {
+      options = next
+      return { content: [{ type: 'text', text: '{"prompt":"a cat"}' }] }
+    })
+    const complete = createModelCompleter(
+      {
+        getActiveModel: async () => ({ providerKey: 'geeknow', modelId: 'gpt-5.5' }),
+        modelsPath: () => ''
+      },
+      imageHost
+    )
+
+    await complete({
+      system: 's',
+      user: 'u',
+      images: [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' }]
+    })
+
+    expect(imageHost.upload).toHaveBeenCalledWith({
+      base64: 'iVBORw0KGgo=',
+      mimeType: 'image/png',
+      name: 'reference-1'
+    })
+    expect(options?.onPayload).toEqual(expect.any(Function))
+    const payload = options!.onPayload!({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'image_url',
+              image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' }
+            }
+          ]
+        }
+      ]
+    })
+    expect(payload).toEqual({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'image_url',
+              image_url: { url: 'https://cdn.test/reference.png' }
+            }
+          ]
+        }
+      ]
+    })
+  })
+
+  it('rewrites references that were uploaded by the service first', async () => {
+    let options: { onPayload?: (payload: unknown) => unknown } | undefined
+    stubRuntime(vi.fn(() => ({ input: ['text', 'image'], reasoning: false })))
+    sdk.completeSimple.mockImplementationOnce(async (_model, _context, next) => {
+      options = next
+      return { content: [{ type: 'text', text: '{"prompt":"a cat"}' }] }
+    })
+    const complete = createModelCompleter({
+      getActiveModel: async () => ({ providerKey: 'geeknow', modelId: 'gpt-5.5' }),
+      modelsPath: () => ''
+    })
+
+    await complete({
+      system: 's',
+      user: 'u',
+      images: [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' }],
+      imageUrls: ['https://cdn.test/reference.png']
+    })
+
+    const payload = options!.onPayload!({
+      messages: [
+        {
+          content: [{ image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } }]
+        }
+      ]
+    }) as { messages: Array<{ content: Array<{ image_url: { url: string } }> }> }
+    expect(payload.messages[0]!.content[0]!.image_url.url).toBe(
+      'https://cdn.test/reference.png'
+    )
+  })
+
+  it('sends catalog vision input when models.json still marks the writer text-only', async () => {
+    const getModel = vi.fn(() => ({ input: ['text'], reasoning: false }))
+    stubRuntime(getModel)
+    const seen: unknown[] = []
+    sdk.completeSimple.mockImplementationOnce(async (model: unknown) => {
+      seen.push(model)
+      return { content: [{ type: 'text', text: '{"prompt":"a cat"}' }] }
+    })
+    const complete = createModelCompleter({
+      getActiveModel: async () => ({ providerKey: 'geeknow', modelId: 'gpt-5.5' }),
+      modelsPath: () => ''
+    })
+
+    await complete({
+      system: 's',
+      user: 'u',
+      images: [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' }]
+    })
+
+    expect(seen[0]).toMatchObject({ input: ['text', 'image'] })
+  })
+
+  it('refuses reference images for a text-only writer model', async () => {
+    stubRuntime(vi.fn(() => ({ input: ['text'], reasoning: false })))
+    const complete = createModelCompleter({
+      getActiveModel: async () => ({ providerKey: 'openai', modelId: 'custom-text-model' }),
+      modelsPath: () => ''
+    })
+
+    await expect(
+      complete({
+        system: 's',
+        user: 'u',
+        images: [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' }]
+      })
+    ).rejects.toThrow('cannot read images')
   })
 
   it('refuses an answer that the output limit cut in half', async () => {
@@ -503,10 +799,10 @@ describe('buildPromptSystem', () => {
     expect(system).toContain('枚举，不要概括')
     // The ceiling default is 2500 characters unless the user overrides it.
     expect(system).toContain('提示词正文硬上限：2500 个字符')
-    const narrowed = buildPromptSystem(resolvePromptSpec('flux'), '简体中文', false, 1200)
+    const narrowed = buildPromptSystem(resolvePromptSpec('flux'), '简体中文', 0, 1200)
     expect(narrowed).toContain('提示词正文硬上限：1200 个字符')
     expect(narrowed).not.toContain('提示词正文硬上限：2500 个字符')
-    const unlimited = buildPromptSystem(resolvePromptSpec('flux'), '简体中文', false, 0)
+    const unlimited = buildPromptSystem(resolvePromptSpec('flux'), '简体中文', 0, 0)
     expect(unlimited).not.toContain('提示词正文硬上限')
     expect(unlimited).toContain('按规范允许的密度把画面写完整')
     // Nothing may tell the writer to trim instead of completing.
@@ -543,7 +839,7 @@ describe('buildPromptSystem', () => {
     const spec = resolvePromptSpec('flux')
     // With no recorded ratio set the size block is the short one, so read the
     // canvas rules from the edit block itself.
-    const generated = buildPromptSystem({ ...spec, aspectRatios: ['16:9'] }, '简体中文', true, 2500, 'edit')
+    const generated = buildPromptSystem({ ...spec, aspectRatios: ['16:9'] }, '简体中文', 1, 2500, 'edit')
     expect(generated).toContain('工序：属性解耦')
     // Both symmetric failure modes are named, not just one.
     expect(generated).toContain('顺手改了没点名的东西')
@@ -555,20 +851,29 @@ describe('buildPromptSystem', () => {
   })
 
   it('keeps a video on the reference procedure instead of the still walk', () => {
-    const video = buildPromptSystem(resolvePromptSpec('runway'), '简体中文', true)
+    const video = buildPromptSystem(resolvePromptSpec('runway'), '简体中文', 1)
     expect(video).toContain('工序：参考图是依据，不是编辑对象')
     expect(video).not.toContain('工序：先定画面')
     expect(video).not.toContain('工序：属性解耦')
   })
 
+  it('switches a still image to the reference procedure when reference images are counted', () => {
+    const withImages = buildPromptSystem(resolvePromptSpec('flux'), '简体中文', 2)
+    expect(withImages).toContain('工序：参考图是依据，不是编辑对象')
+    expect(withImages).not.toContain('工序：先定画面')
+    expect(withImages).toContain('### 参考图')
+    // The picture count is passed through, not flattened to "one image".
+    expect(withImages).toContain('<image1>(<这张图是什么>)')
+  })
+
   it('does not invent an edit when no image is attached', () => {
-    const system = buildPromptSystem(resolvePromptSpec('flux'), '简体中文', false, 2500, 'edit')
+    const system = buildPromptSystem(resolvePromptSpec('flux'), '简体中文', 0, 2500, 'edit')
     expect(system).toContain('工序：没有可锚定的输入图')
     expect(system).toContain('工序：先定画面')
   })
 
   it('closes the ratio set only where the spec records one', () => {
-    const veo = buildPromptSystem(resolvePromptSpec('veo'), '简体中文', true)
+    const veo = buildPromptSystem(resolvePromptSpec('veo'), '简体中文', 1)
     expect(veo).toContain('这个目标模型只接受这些比例：16:9 / 9:16')
 
     // No recorded set: the writer leaves the ratio to the caller.

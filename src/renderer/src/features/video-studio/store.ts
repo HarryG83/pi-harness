@@ -32,6 +32,10 @@ export interface VideoPromptInput {
   resolution?: string
   duration?: number
   generateAudio?: boolean
+  /** Ask the model to watermark the result; scripts without such a field ignore it. */
+  watermark?: boolean
+  /** frames: first/last frame; reference: the picture is a scene element. */
+  videoMode?: 'frames' | 'reference'
   /** Passed straight through: the media sidebar chose it. */
   target?: VideoOutputTarget
   /** Only set when the user confirmed a second paid attempt (usage log checked). */
@@ -72,6 +76,8 @@ export const useVideoStudio = defineStore('video-studio', () => {
   })
   const prompt = ref('')
   const generateAudio = ref(false)
+  const watermark = ref(false)
+  const videoMode = ref<'frames' | 'reference'>('frames')
   const source = shallowRef<VideoSourceImage | null>(null)
   const sourceUrl = ref('')
   const running = ref(false)
@@ -208,6 +214,8 @@ export const useVideoStudio = defineStore('video-studio', () => {
         // The switch is an instruction: `false` means "ask for a silent
         // video", so the boolean is forwarded as sent.
         ...(input.generateAudio === undefined ? {} : { generateAudio: input.generateAudio }),
+        ...(input.watermark === undefined ? {} : { watermark: input.watermark }),
+        ...(input.videoMode === undefined ? {} : { videoMode: input.videoMode }),
         ...(input.resubmit ? { resubmit: true } : {}),
         ...(input.target ? { target: input.target } : {})
       }
@@ -270,6 +278,8 @@ export const useVideoStudio = defineStore('video-studio', () => {
     visibleEntries,
     prompt,
     generateAudio,
+    watermark,
+    videoMode,
     source,
     sourceUrl,
     running,

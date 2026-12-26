@@ -5,24 +5,28 @@ import { expect, test } from './fixtures'
 
 const portrait = path.join(import.meta.dirname, 'fixtures', 'portrait.png')
 
-test('media tabs put Prompt before Images and list every model family', async ({ page }) => {
+test('prompt menu opens Prompt Studio and media keeps Images and Video', async ({ page }) => {
   const links = page.getByTestId('app-navigation-rail').locator('nav a')
+  await expect(links.nth(1)).toHaveAttribute('href', '#/prompt')
+  await expect(links.nth(1)).toHaveAttribute('aria-label', '提示词')
+  await expect(links.nth(2)).toHaveAttribute('href', '#/media')
   await links.nth(1).click()
-  await expect(page).toHaveURL(/#\/media\/prompt$/)
-  await expect(page.getByTestId('media-tab-prompt')).toHaveClass(/is-active/)
+  await expect(page).toHaveURL(/#\/prompt$/)
 
+  // Media keeps Images and Video; the prompt tab is its own menu now.
+  await links.nth(2).click()
+  await expect(page).toHaveURL(/#\/media\/image$/)
   const tabs = page.locator('[role="tablist"] a')
-  await expect(tabs.nth(0)).toHaveAttribute('href', '#/media/prompt')
-  await expect(tabs.nth(1)).toHaveAttribute('href', '#/media/image')
-  await expect(tabs.nth(2)).toHaveAttribute('href', '#/media/video')
+  await expect(tabs).toHaveCount(2)
+  await expect(tabs.nth(0)).toHaveAttribute('href', '#/media/image')
+  await expect(tabs.nth(1)).toHaveAttribute('href', '#/media/video')
+  await expect(page.getByTestId('media-tab-prompt')).toHaveCount(0)
 
-  await page.getByTestId('media-tab-prompt').click()
-  await expect(page).toHaveURL(/#\/media\/prompt$/)
-  await expect(page.getByTestId('media-tab-prompt')).toHaveClass(/is-active/)
+  await links.nth(1).click()
+  await expect(page).toHaveURL(/#\/prompt$/)
 
-  // Prompt Studio shares the media left panel, but not Home's sessions or
-  // projects: it only lists generated prompts.
-  const sidebar = page.getByTestId('media-sidebar')
+  // Prompt Studio keeps its own left panel listing generated prompts only.
+  const sidebar = page.getByTestId('prompt-sidebar')
   await expect(sidebar).toBeVisible()
   await expect(sidebar.getByTestId('media-history-section')).toBeVisible()
   await expect(sidebar.getByTestId('media-project-section')).toHaveCount(0)
@@ -87,10 +91,12 @@ test('media tabs put Prompt before Images and list every model family', async ({
   // The fixture has no active chat model, so the request stops before any provider call.
   await expect(studio.getByTestId('prompt-studio-error')).toBeVisible()
 
-  // The draft survives a media tab switch.
-  await page.getByTestId('media-tab-image').click()
+  // The draft survives switching to the media menu and back.
+  const railLinks = page.getByTestId('app-navigation-rail').locator('nav a')
+  await railLinks.nth(2).click()
   await expect(page.getByTestId('image-studio')).toBeVisible()
-  await page.getByTestId('media-tab-prompt').click()
+  await railLinks.nth(1).click()
+  await expect(page).toHaveURL(/#\/prompt$/)
   await expect(studio.getByTestId('prompt-studio-description')).toHaveValue('一只猫在窗台上看雨')
 })
 
@@ -156,7 +162,7 @@ test('writes the prompt with the LLM picked in the writer list', async ({ page, 
 
     const links = page.getByTestId('app-navigation-rail').locator('nav a')
     await links.nth(1).click()
-    await page.getByTestId('media-tab-prompt').click()
+    await expect(page).toHaveURL(/#\/prompt$/)
     const studio = page.getByTestId('prompt-studio')
     await expect(studio).toBeVisible()
 
@@ -266,7 +272,7 @@ test('caches a saved prompt reference image under user data and reloads it', asy
 
     const links = page.getByTestId('app-navigation-rail').locator('nav a')
     await links.nth(1).click()
-    await page.getByTestId('media-tab-prompt').click()
+    await expect(page).toHaveURL(/#\/prompt$/)
     const studio = page.getByTestId('prompt-studio')
     await expect(studio).toBeVisible()
 
@@ -290,7 +296,7 @@ test('caches a saved prompt reference image under user data and reloads it', asy
     // A reopened page loads the reference images back when the saved prompt is opened.
     await page.reload()
     const history = page.getByTestId('media-history-section')
-    const open = history.locator('.media-sidebar__history-open').first()
+    const open = history.locator('.prompt-sidebar__history-open').first()
     await expect(open).toContainText('一只猫在窗台上看雨')
     await expect(studio.locator('figure img')).toHaveCount(0)
     await open.click()
@@ -307,9 +313,12 @@ test('caches a saved prompt reference image under user data and reloads it', asy
   }
 })
 
-test('attaches several reference images and refuses unsupported files', async ({ page }, testInfo) => {  const links = page.getByTestId('app-navigation-rail').locator('nav a')
+test('attaches several reference images and refuses unsupported files', async ({
+  page
+}, testInfo) => {
+  const links = page.getByTestId('app-navigation-rail').locator('nav a')
   await links.nth(1).click()
-  await page.getByTestId('media-tab-prompt').click()
+  await expect(page).toHaveURL(/#\/prompt$/)
   const studio = page.getByTestId('prompt-studio')
   await expect(studio).toBeVisible()
 
@@ -327,7 +336,9 @@ test('attaches several reference images and refuses unsupported files', async ({
     mimeType: 'text/plain',
     buffer: Buffer.from('not an image')
   })
-  await expect(studio.getByTestId('prompt-studio-image-error')).toContainText('只支持 PNG、JPEG、WebP')
+  await expect(studio.getByTestId('prompt-studio-image-error')).toContainText(
+    '只支持 PNG、JPEG、WebP'
+  )
   await expect(studio.locator('figure img')).toHaveCount(2)
 
   await studio.getByTestId('prompt-studio-image-remove-0').click()

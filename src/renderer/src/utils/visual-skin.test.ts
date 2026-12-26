@@ -166,6 +166,45 @@ describe('christmas night visual skin', () => {
   })
 })
 
+
+describe('installed theme pack variants', () => {
+  it('applies a dynamically installed variant without a hardcoded skin entry', () => {
+    setInstalledThemeAssets([
+      {
+        packId: 'sakura',
+        name: 'Sakura',
+        description: 'Spring theme',
+        styles: ['sakuraDream', 'sakura-dream'],
+        variants: [
+          {
+            id: 'sakuraDream',
+            skinId: 'sakura-dream',
+            name: 'Sakura Dream',
+            appearance: 'light',
+            portrait: true,
+            accent: '#d85b8a',
+            frameWidth: 640,
+            frameHeight: 960,
+            portraitAsset: 'assets/portrait.png'
+          }
+        ]
+      }
+    ])
+
+    const settings = { mascotStyle: 'sakuraDream', mascotUnlocked: true }
+    const skin = getActiveVisualSkin(settings)
+    expect(skin).toMatchObject({ id: 'sakura-dream', appearance: 'light', portrait: true })
+    applyVisualSkin(settings)
+    expect(document.documentElement.dataset.visualSkin).toBe('sakura-dream')
+    expect(document.documentElement.dataset.appearance).toBe('light')
+    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#d85b8a')
+
+    applyVisualSkin({ mascotStyle: 'none', mascotUnlocked: true })
+    expect(document.documentElement.dataset.visualSkin).toBeUndefined()
+    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('')
+  })
+})
+
 describe('starship cockpit visual skin', () => {
   it('activates only for the unlocked starship theme', () => {
     expect(isStarshipCockpitActive(activeSettings)).toBe(true)

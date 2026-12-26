@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -37,6 +37,15 @@ interface HarnessOptions {
   appRoot?: string
   /** Model id registered in metadata; defaults to the sora-2 fixture. */
   modelId?: string
+  /** Settings > image host uploader. */
+  imageHost?: {
+    settings?: () => Promise<{ enabled: boolean }>
+    upload: (input: { base64: string; mimeType: string; name: string }) => Promise<{
+      url: string
+      key: string
+      bytes: number
+    }>
+  }
 }
 
 async function harness(options: HarnessOptions = {}) {
@@ -111,6 +120,7 @@ async function harness(options: HarnessOptions = {}) {
     } as never,
     projects: { listProjectRoots: () => options.projects ?? [] },
     userData: appRoot,
+    ...(options.imageHost ? { imageHost: options.imageHost as never } : {}),
     fetchImpl,
     sleep: async () => undefined,
     waitTimeoutMs: options.waitTimeoutMs ?? 600_000
@@ -473,6 +483,77 @@ describe('VideoService', () => {
     })
   })
 
+  it('uploads the reference frame and sends its hosted URL when image hosting is enabled', async () => {
+    const upload = vi.fn(async () => ({
+      url: 'https://cdn.test/reference.png',
+      key: 'reference.png',
+      bytes: 3
+    }))
+    const { service, calls } = await harness({
+      capabilities: { t2v: true, i2v: true },
+      media: { protocol: 'openai-videos' },
+      waitTimeoutMs: 5,
+      imageHost: { settings: async () => ({ enabled: true }), upload }
+    })
+
+    await service.generate({
+      ...request,
+      mode: 'i2v',
+      sourceImage: { mimeType: 'image/png', base64: 'AAAA', fileName: 'frame.png' }
+    })
+
+    expect(upload).toHaveBeenCalledWith({
+      base64: 'AAAA',
+      mimeType: 'image/png',
+      name: 'frame'
+    })
+    const submit = calls.find((call) => call.method === 'POST' && call.url.endsWith('/videos'))!
+    expect(JSON.parse(submit.body!)).toMatchObject({
+      input_reference: 'https://cdn.test/reference.png'
+    })
+  })
+
+  it('keeps the data URL when image hosting is disabled', async () => {
+    const upload = vi.fn()
+    const { service, calls } = await harness({
+      capabilities: { t2v: true, i2v: true },
+      media: { protocol: 'openai-videos' },
+      waitTimeoutMs: 5,
+      imageHost: { settings: async () => ({ enabled: false }), upload }
+    })
+
+    await service.generate({
+      ...request,
+      mode: 'i2v',
+      sourceImage: { mimeType: 'image/png', base64: 'AAAA', fileName: 'frame.png' }
+    })
+
+    expect(upload).not.toHaveBeenCalled()
+    const submit = calls.find((call) => call.method === 'POST' && call.url.endsWith('/videos'))!
+    expect(JSON.parse(submit.body!).input_reference).toBe('data:image/png;base64,AAAA')
+  })
+
+  it('leaves no task record when the reference upload fails', async () => {
+    const upload = vi.fn(async () => {
+      throw new Error('image host refused')
+    })
+    const { service, store } = await harness({
+      capabilities: { t2v: true, i2v: true },
+      media: { protocol: 'openai-videos' },
+      waitTimeoutMs: 5,
+      imageHost: { settings: async () => ({ enabled: true }), upload }
+    })
+
+    await expect(
+      service.generate({
+        ...request,
+        mode: 'i2v',
+        sourceImage: { mimeType: 'image/png', base64: 'AAAA', fileName: 'frame.png' }
+      })
+    ).rejects.toThrow('image host refused')
+    expect(await store.list()).toEqual([])
+  })
+
   it('passes the size hint through to openai-videos exactly as sent', async () => {
     const { service, calls } = await harness({ waitTimeoutMs: 5 })
     await service.generate({ ...request, resolution: '720p' })
@@ -743,7 +824,7 @@ describe('VideoService', () => {
     expect(calls[0]?.method).toBe('GET')
   })
 
-  it('submits and polls the MiniMax v2 video API with a multimodal content array', async () => {
+  it('sends the MiniMax v2 reference image as a scene element, never a frame', async () => {
     const { service, calls } = await harness({
       media: { protocol: 'minimax' },
       capabilities: { t2v: true, i2v: true },
@@ -780,13 +861,36 @@ describe('VideoService', () => {
         {
           type: 'image_url',
           image_url: { url: 'data:image/png;base64,AAAA' },
-          role: 'first_frame'
+          role: 'reference_image'
         }
       ],
       resolution: '2K',
       duration: 5,
       ratio: 'adaptive'
     })
+  })
+
+  it('keeps an explicit aspect ratio in MiniMax reference mode', async () => {
+    const { service, calls } = await harness({
+      media: { protocol: 'minimax' },
+      capabilities: { t2v: true, i2v: true },
+      respond: (url, method) => {
+        if (method === 'POST') return json({ task_id: '1' })
+        return json({ task: { id: '1', status: 'running' } })
+      },
+      waitTimeoutMs: 5
+    })
+
+    await service.generate({
+      ...request,
+      mode: 'i2v',
+      sourceImage: { mimeType: 'image/png', base64: 'AAAA', fileName: 'frame.png' },
+      aspectRatio: '9:16'
+    })
+    const submit = calls.find((call) => call.url.endsWith('/video_generation'))
+    const body = JSON.parse(submit!.body!)
+    expect(body.content[1].role).toBe('reference_image')
+    expect(body.ratio).toBe('9:16')
   })
 
   it('fills the MiniMax fields the API requires when the model declares none', async () => {
@@ -1172,6 +1276,103 @@ describe('VideoService', () => {
     expect(text).toContain('--rs 1280x720')
     expect(text).not.toContain('--ratio')
   })
+
+  it.each([
+    ['doubao-seedance-2-0-pro', 'reference_image'],
+    ['doubao-seedance-1-5-pro', undefined]
+  ])('uses the documented image role for %s', async (modelId, role) => {
+    const { service, calls } = await harness({
+      modelId,
+      media: { protocol: 'volcengine' },
+      capabilities: { t2v: true, i2v: true },
+      waitTimeoutMs: 5,
+      respond: (url, method) => {
+        if (method === 'POST') return json({ id: 'c1', status: 'queued' })
+        return json({ status: 'running' })
+      }
+    })
+
+    await service.generate({
+      ...request,
+      modelId,
+      mode: 'i2v',
+      sourceImage: { mimeType: 'image/png', base64: 'AAAA', fileName: 'frame.png' }
+    })
+    const submit = calls.find((call) => call.method === 'POST')!
+    const image = JSON.parse(submit.body!).content.find((item: { type: string }) => item.type === 'image_url')
+    expect(image.image_url.url).toBe('data:image/png;base64,AAAA')
+    expect(image.role).toBe(role)
+  })
+
+  it('sends a DashScope reference model image as input.media reference_image', async () => {
+    const { service, calls } = await harness({
+      modelId: 'wan3.0-video',
+      media: { protocol: 'dashscope' },
+      capabilities: { t2v: true, i2v: true },
+      waitTimeoutMs: 5,
+      respond: (url, method) => {
+        if (method === 'POST') return json({ output: { task_id: 't1', task_status: 'PENDING' } })
+        return json({ output: { task_status: 'RUNNING' } })
+      }
+    })
+
+    await service.generate({
+      ...request,
+      modelId: 'wan3.0-video',
+      mode: 'i2v',
+      sourceImage: { mimeType: 'image/png', base64: 'AAAA', fileName: 'frame.png' }
+    })
+    const submit = calls.find((call) => call.url.endsWith('/video-synthesis'))
+    expect(JSON.parse(submit!.body!).input.media).toEqual([
+      { type: 'reference_image', url: 'data:image/png;base64,AAAA' }
+    ])
+  })
+})
+
+it('lets the call choose whether a reference image is a frame or a scene reference', async () => {
+  const respond = (_url: string, method: string) =>
+    method === 'POST'
+      ? json({ output: { task_id: 't1', task_status: 'PENDING' } })
+      : json({ output: { task_status: 'RUNNING' } })
+  const base = {
+    ...request,
+    modelId: 'wan3.0-i2v',
+    mode: 'i2v' as const,
+    sourceImage: { mimeType: 'image/png' as const, base64: 'AAAA', fileName: 'frame.png' }
+  }
+  const reference = await harness({
+    modelId: 'wan3.0-i2v',
+    capabilities: { t2v: true, i2v: true },
+    media: { protocol: 'dashscope' },
+    waitTimeoutMs: 5,
+    respond
+  })
+  await reference.service.generate({ ...base, videoMode: 'reference' })
+  const referenceSubmit = reference.calls.find((call) => call.url.endsWith('/video-synthesis'))!
+  expect(JSON.parse(referenceSubmit.body!).input.media[0].type).toBe('reference_image')
+
+  const frames = await harness({
+    modelId: 'wan3.0-i2v',
+    capabilities: { t2v: true, i2v: true },
+    media: { protocol: 'dashscope' },
+    waitTimeoutMs: 5,
+    respond
+  })
+  await frames.service.generate({ ...base, videoMode: 'frames' })
+  const framesSubmit = frames.calls.find((call) => call.url.endsWith('/video-synthesis'))!
+  expect(JSON.parse(framesSubmit.body!).input.media[0].type).toBe('first_frame')
+
+  // The mode changes the paid request shape, so it is part of the fingerprint.
+  const both = await harness({
+    modelId: 'wan3.0-i2v',
+    capabilities: { t2v: true, i2v: true },
+    media: { protocol: 'dashscope' },
+    waitTimeoutMs: 5,
+    respond
+  })
+  await both.service.generate({ ...base, videoMode: 'reference' })
+  await both.service.generate({ ...base, videoMode: 'frames' })
+  expect(both.calls.filter((call) => call.method === 'POST')).toHaveLength(2)
 })
 
 describe('sanitizeError', () => {

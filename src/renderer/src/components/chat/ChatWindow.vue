@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { useChatViewActive } from '@renderer/composables/chat-view-activity'
+import ThemeScene from '@renderer/components/layout/ThemeScene.vue'
 import MessageHistory from './MessageHistory.vue'
 import MessageView from './MessageView.vue'
 import CelebrationGiftCard from './CelebrationGiftCard.vue'
@@ -636,6 +637,7 @@ function duration(value: number): string {
     class="chat-window flex h-full min-h-0 min-w-0 flex-col"
     :style="{ '--chat-content-max-width': chatContentMaxWidth }"
   >
+    <ThemeScene v-if="active" />
     <UniversalOrigin :session-id="sessions.currentId" />
     <div class="relative min-h-0 flex-1">
       <div
@@ -1048,6 +1050,11 @@ function duration(value: number): string {
     opacity: 0;
     transform: translateY(8px);
   }
+}
+
+.chat-window:has(> .theme-scene) {
+  position: relative;
+  isolation: isolate;
 }
 
 .chat-scroller {

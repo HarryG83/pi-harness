@@ -75,6 +75,27 @@ describe('Windows startup preflight', () => {
     expect((await fs.readdir(path.join(userData, 'startup-repair'))).length).toBe(2)
   })
 
+  it('keeps optional settings that are missing from defaults', async () => {
+    const stored = {
+      ...defaults,
+      theme: 'light',
+      themeScenes: {
+        'ming-yongle-sunset': {
+          selected: 'sunset',
+          visible: true,
+          size: 100,
+          intensity: 90,
+          texture: true
+        }
+      }
+    }
+    await fs.writeFile(path.join(userData, 'settings.json'), JSON.stringify(stored))
+    const result = await runWindowsStartupPreflight(userData, '1.6.0', defaults)
+    const saved = JSON.parse(await fs.readFile(path.join(userData, 'settings.json'), 'utf8'))
+    expect(saved.themeScenes['ming-yongle-sunset'].selected).toBe('sunset')
+    expect(result.repaired).not.toContain('settings')
+  })
+
   it('clears browser caches after an abnormal exit', async () => {
     const first = await runWindowsStartupPreflight(userData, '1.6.0', defaults)
     await fs.mkdir(path.join(userData, 'GPUCache'))

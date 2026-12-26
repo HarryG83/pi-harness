@@ -2,6 +2,7 @@ import generatedCatalog from './provider-presets.generated.json'
 import currentCatalog from './current-models.json'
 import commonCatalog from './common-models.json'
 import { OFFICIAL_PROVIDER_PRESETS } from './official-provider-presets'
+import { RECOMMENDED_PROVIDER_PRESETS } from './infinite-canvas-providers'
 import type { PiThinkingLevel } from './index'
 import type { PiInputType } from './index'
 import type { ProtocolId } from './protocols'
@@ -30,7 +31,7 @@ export interface ProviderPreset {
   defaultBaseUrl: string
   placeholderApiKey: string
   keyUrl?: string
-  catalogGroup?: 'relay'
+  catalogGroup?: 'relay' | 'infinite-canvas'
   authHeader: boolean
   defaultModelId: string
   documentation: string
@@ -159,7 +160,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   ...genericPresets,
   ...importedPresets,
   openAiResponsesPreset,
-  ...OFFICIAL_PROVIDER_PRESETS.map(applyCurrentModelOverrides)
+  ...OFFICIAL_PROVIDER_PRESETS.map(applyCurrentModelOverrides),
+  ...RECOMMENDED_PROVIDER_PRESETS
 ]
 
 const endpointPresets = [

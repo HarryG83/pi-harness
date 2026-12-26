@@ -41,7 +41,8 @@ extraResources:
 beforePack: scripts/runtime/before-pack.mjs
 afterPack: scripts/runtime/after-pack.mjs
 afterSign: scripts/release/after-sign.mjs
-asarUnpack: []
+asarUnpack:
+  - '**/fs-native-extensions/**'
 mac:
   extraResources:
     - from: resources/runtimes/darwin-${arch}

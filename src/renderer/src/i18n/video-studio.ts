@@ -63,6 +63,10 @@ const en = {
     duration: 'Duration',
     durationUnit: 's',
     generateAudio: 'Generate audio',
+    watermark: 'Watermark',
+    videoMode: 'Reference image mode',
+    videoMode_frames: 'First/last frame',
+    videoMode_reference: 'All-reference',
     seed: 'Seed'
   },
 }
@@ -130,6 +134,10 @@ const zh: typeof en = {
     duration: '时长',
     durationUnit: '秒',
     generateAudio: '生成音频',
+    watermark: '水印',
+    videoMode: '参考图模式',
+    videoMode_frames: '首尾帧模式',
+    videoMode_reference: '全能参考模式',
     seed: '随机种子'
   },
 }
@@ -198,6 +206,10 @@ const ja: typeof en = {
     duration: '長さ',
     durationUnit: '秒',
     generateAudio: '音声を生成',
+    watermark: 'ウォーターマーク',
+    videoMode: '参照画像モード',
+    videoMode_frames: '先頭/末尾フレーム',
+    videoMode_reference: '全能参照',
     seed: 'シード'
   },
 }
@@ -266,6 +278,10 @@ const ko: typeof en = {
     duration: '길이',
     durationUnit: '초',
     generateAudio: '오디오 생성',
+    watermark: '워터마크',
+    videoMode: '참조 이미지 모드',
+    videoMode_frames: '첫/마지막 프레임',
+    videoMode_reference: '전체 참조',
     seed: '시드'
   },
 }
@@ -334,6 +350,10 @@ const de: typeof en = {
     duration: 'Dauer',
     durationUnit: 's',
     generateAudio: 'Audio erzeugen',
+    watermark: 'Wasserzeichen',
+    videoMode: 'Referenzbildmodus',
+    videoMode_frames: 'Erstes/letztes Bild',
+    videoMode_reference: 'Alles-Referenz',
     seed: 'Seed'
   },
 }
@@ -402,6 +422,10 @@ const fr: typeof en = {
     duration: 'Durée',
     durationUnit: 's',
     generateAudio: 'Générer l’audio',
+    watermark: 'Filigrane',
+    videoMode: 'Mode de l’image de référence',
+    videoMode_frames: 'Première/dernière image',
+    videoMode_reference: 'Référence complète',
     seed: 'Graine'
   },
 }
@@ -470,6 +494,10 @@ const ru: typeof en = {
     duration: 'Длительность',
     durationUnit: 'с',
     generateAudio: 'Создавать звук',
+    watermark: 'Водяной знак',
+    videoMode: 'Режим референса',
+    videoMode_frames: 'Первый/последний кадр',
+    videoMode_reference: 'Полный референс',
     seed: 'Сид'
   },
 }
@@ -538,6 +566,10 @@ const zhTW: typeof en = {
     duration: '時長',
     durationUnit: '秒',
     generateAudio: '生成音訊',
+    watermark: '浮水印',
+    videoMode: '參考圖模式',
+    videoMode_frames: '首尾幀模式',
+    videoMode_reference: '全能參考模式',
     seed: '隨機種子'
   },
 }

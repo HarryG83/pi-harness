@@ -5,7 +5,7 @@ import type {
   GenerateGiftInput,
   GiftOccasion
 } from '../workspace/celebration-gift'
-import type { ImageModelSize, ImageQuality } from '../models/image-model'
+import type { ImageQuality } from '../models/image-model'
 import type {
   VideoGenerationRequest,
   VideoGenerationResult,
@@ -50,6 +50,11 @@ import type { AppErrorCode, AppErrorPayload } from '../types/errors'
 import type { UniversalSessionsAPI } from '../universal/schema'
 import type { ProjectIntelligenceAPI } from '../intelligence/schema'
 import type {
+  FreeCanvasBounds,
+  FreeCanvasFailure,
+  FreeCanvasShowResult
+} from '../free-canvas/schema'
+import type {
   ProviderProfile,
   ModelDefinition,
   ActiveModel,
@@ -61,6 +66,7 @@ import type {
 import type { AppLanguage } from '../constants/language'
 import type { ProtocolId } from '../constants/protocols'
 import type { AppTheme } from '../constants/theme'
+import type { ScenePreferences } from '../market/theme-scene'
 import type { MacOS27Background } from '../constants/macos27-background'
 import type { AppIconPreference } from '../constants/app-icon'
 import type {
@@ -785,6 +791,7 @@ export interface AppSettings {
   appIcon: AppIconPreference
   mascotUnlocked: boolean
   mascotStyle: MascotStyle
+  themeScenes?: ScenePreferences
   customSkinId: string | null
   petAnimations: boolean
   petStatusText: boolean
@@ -821,6 +828,10 @@ export interface MediaSettings {
   videoFolder: string
   /** Empty = `<workspace>/generate/image`. Relative paths resolve under the open workspace. */
   imageFolder: string
+  /** Default model the Images studio starts with (`providerKey::modelId`); empty = none. */
+  defaultImageModel: string
+  /** Default model the Video studio starts with (`providerKey::modelId`); empty = none. */
+  defaultVideoModel: string
 }
 
 export interface NotificationEvent {
@@ -943,16 +954,32 @@ export interface NetworkCheckResult {
   latencyMs: number | null
 }
 
+export interface ImageModelReference {
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp'
+  base64: string
+  fileName: string
+}
+
 export interface ImageModelRequest {
   providerKey: string
   modelId: string
   prompt: string
-  size?: ImageModelSize
+  /** Pixel size like 1024x1024; the selected script validates the exact bounds. */
+  size?: string
   quality?: ImageQuality
-  sourceImage?: {
-    mimeType: 'image/png' | 'image/jpeg' | 'image/webp'
+  /** Aspect hint for scripts that translate it instead of taking pixels. */
+  ratio?: string
+  resolution?: string
+  /** 1–15; absent means one image. */
+  count?: number
+  background?: 'transparent' | 'opaque' | 'auto'
+  /** Single reference kept for older callers; `images` is the list form. */
+  sourceImage?: ImageModelReference
+  images?: ImageModelReference[]
+  /** Transparent pixels mark the area to change. It matches the source image size. */
+  maskImage?: {
+    mimeType: 'image/png'
     base64: string
-    fileName: string
   }
 }
 
@@ -962,6 +989,8 @@ export interface ImageModelResult {
   revisedPrompt: string | null
   fallbackModelId?: string
   fallbackKind?: 'svg'
+  /** Present when one request produced more than one image (first is repeated above). */
+  images?: ImageModelResult[]
 }
 
 export interface PasteSaveFileInput {
@@ -997,6 +1026,11 @@ export interface AgentPermissionDecision {
   approved: boolean
 }
 
+export interface FreeCanvasAPI {
+  show(input: { bounds: FreeCanvasBounds }): Promise<FreeCanvasShowResult>
+  hide(): Promise<void>
+}
+
 export interface PiSwitchAPI {
   celebrationGift: {
     get(occasion: GiftOccasion): Promise<GiftCollectible | null>
@@ -1021,6 +1055,7 @@ export interface PiSwitchAPI {
     pick(kind: RuntimeKind): Promise<string | null>
   }
   universal: UniversalSessionsAPI
+  freeCanvas: FreeCanvasAPI
   intelligence: ProjectIntelligenceAPI
   // system
   system: {
@@ -1149,6 +1184,13 @@ export interface PiSwitchAPI {
     /** Register a folder the native picker already granted. */
     addProject(root: string): Promise<string[]>
     removeProject(root: string): Promise<string[]>
+    /** Media call script library shared by image/video models. */
+    listScripts(): Promise<import('../media-scripts').MediaScriptDirectory>
+    saveScript(
+      script: import('../media-scripts').MediaCallScript
+    ): Promise<import('../media-scripts').MediaScriptDirectory>
+    removeScript(id: string): Promise<import('../media-scripts').MediaScriptDirectory>
+    restoreScript(id: string): Promise<import('../media-scripts').MediaScriptDirectory>
   }
   video: {
     generate(
@@ -1657,6 +1699,7 @@ export interface PiSwitchAPI {
   on(event: 'workspace-changed', listener: IpcEventListener): () => void
   on(event: 'architecture-selected', listener: IpcEventListener): () => void
   on(event: 'architecture-control', listener: IpcEventListener): () => void
+  on(event: 'free-canvas-failed', listener: (payload: FreeCanvasFailure) => void): () => void
 }
 
 declare global {

@@ -3,6 +3,7 @@ import type { ProviderPreset } from '@shared/constants/provider-presets'
 /** Magpie's add sheet groups. Partners stay empty unless a live id matches a preset. */
 export const ADD_CATALOG_GROUPS = [
   'partner',
+  'infinite-canvas',
   'subscription',
   'vendor',
   'relay',
@@ -89,6 +90,7 @@ export function classifyAddPreset(
   partnerIds: readonly string[] = []
 ): AddCatalogGroup {
   if (partnerIds.includes(preset.id)) return 'partner'
+  if (preset.catalogGroup === 'infinite-canvas') return 'infinite-canvas'
   if (preset.id.endsWith('-compatible')) return 'custom'
   if (
     LOCAL_IDS.has(preset.id) ||
@@ -108,6 +110,7 @@ export interface AddCatalogSection {
 
 const GROUP_ORDER: Record<AddCatalogGroup, readonly string[]> = {
   partner: [],
+  'infinite-canvas': [],
   subscription: [],
   vendor: [
     'anthropic',
@@ -157,12 +160,18 @@ export function buildAddCatalog(
   partnerIds: readonly string[] = []
 ): AddCatalogSection[] {
   const needle = query.trim().toLowerCase()
-  const hit = (id: string, name: string) =>
-    !needle || id.toLowerCase().includes(needle) || name.toLowerCase().includes(needle)
+  const hit = (id: string, name: string, extra = '') =>
+    !needle ||
+    id.toLowerCase().includes(needle) ||
+    name.toLowerCase().includes(needle) ||
+    extra.toLowerCase().includes(needle)
   const subscriptions = ADD_CATALOG_SUBSCRIPTIONS.filter((item) => hit(item.id, item.name))
   const grouped = new Map<AddCatalogGroup, ProviderPreset[]>()
   for (const preset of presets) {
-    if (!hit(preset.id, preset.name)) continue
+    const extra = [preset.documentation, preset.catalogGroup, ...(preset.sources ?? [])]
+      .filter(Boolean)
+      .join(' ')
+    if (!hit(preset.id, preset.name, extra)) continue
     const group = classifyAddPreset(preset, partnerIds)
     const list = grouped.get(group) ?? []
     list.push(preset)

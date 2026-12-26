@@ -34,16 +34,21 @@ export interface ProcedureContext {
 }
 
 /**
- * `task` decides the procedure; the spec kind decides the default. Videos are
- * almost always prompted from a supplied first frame or reference images, so
- * they start at `from-reference`; still images start at `text-to-image`.
+ * `task` decides the procedure; the spec kind and the attached images decide
+ * the default. Videos are almost always prompted from a supplied first frame
+ * or reference images, so they start at `from-reference`. A still image or a
+ * generic spec also starts at `from-reference` once reference images are
+ * attached — without them the writer would describe a fresh frame and could
+ * leave the pictures unused — and falls back to `text-to-image` otherwise.
  */
 export function resolvePromptTask(
   kind: 'any' | 'image' | 'video',
-  requested: PromptStudioTask | undefined
+  requested: PromptStudioTask | undefined,
+  hasImages = false
 ): PromptStudioTask {
   if (requested) return requested
-  return kind === 'video' ? 'from-reference' : 'text-to-image'
+  if (kind === 'video') return 'from-reference'
+  return hasImages ? 'from-reference' : 'text-to-image'
 }
 
 /* ------------------------------------------------------------------ */

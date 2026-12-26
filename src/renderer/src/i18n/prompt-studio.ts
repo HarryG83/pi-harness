@@ -15,6 +15,7 @@ const en = {
   task: 'Writing task',
   tasks: {
     autoImage: 'Auto (fresh frame)',
+    autoImageWithReference: 'Auto (from the references)',
     autoVideo: 'Auto (from the references)',
     'text-to-image': 'Fresh frame',
     edit: 'Edit the supplied image',
@@ -65,6 +66,7 @@ const zh: typeof en = {
   task: '写作任务',
   tasks: {
     autoImage: '自动（写新画面）',
+    autoImageWithReference: '自动（按参考图写）',
     autoVideo: '自动（按参考图写）',
     'text-to-image': '写新画面',
     edit: '编辑所给图片',
@@ -115,6 +117,7 @@ const zhTW: typeof en = {
   task: '寫作任務',
   tasks: {
     autoImage: '自動（寫新畫面）',
+    autoImageWithReference: '自動（依參考圖寫）',
     autoVideo: '自動（依參考圖寫）',
     'text-to-image': '寫新畫面',
     edit: '編輯所給圖片',
@@ -165,6 +168,7 @@ const ja: typeof en = {
   task: '作成タスク',
   tasks: {
     autoImage: '自動（新しい画面）',
+    autoImageWithReference: '自動（参照画像から）',
     autoVideo: '自動（参照画像から）',
     'text-to-image': '新しい画面',
     edit: '指定画像の編集',
@@ -215,6 +219,7 @@ const ko: typeof en = {
   task: '작성 작업',
   tasks: {
     autoImage: '자동(새 장면)',
+    autoImageWithReference: '자동(참조 이미지 기준)',
     autoVideo: '자동(참조 이미지 기준)',
     'text-to-image': '새 장면',
     edit: '주어진 이미지 편집',
@@ -265,6 +270,7 @@ const ru: typeof en = {
   task: 'Задача',
   tasks: {
     autoImage: 'Авто (новый кадр)',
+    autoImageWithReference: 'Авто (по референсам)',
     autoVideo: 'Авто (по референсам)',
     'text-to-image': 'Новый кадр',
     edit: 'Редактировать данные изображения',
@@ -315,6 +321,7 @@ const fr: typeof en = {
   task: 'Tâche de rédaction',
   tasks: {
     autoImage: 'Auto (nouvelle image)',
+    autoImageWithReference: 'Auto (à partir des références)',
     autoVideo: 'Auto (à partir des références)',
     'text-to-image': 'Nouvelle image',
     edit: "Modifier l'image fournie",
@@ -365,6 +372,7 @@ const de: typeof en = {
   task: 'Aufgabe',
   tasks: {
     autoImage: 'Automatisch (neues Bild)',
+    autoImageWithReference: 'Automatisch (aus den Referenzen)',
     autoVideo: 'Automatisch (aus den Referenzen)',
     'text-to-image': 'Neues Bild',
     edit: 'Übergebenes Bild bearbeiten',

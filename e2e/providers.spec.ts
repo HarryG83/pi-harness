@@ -1579,3 +1579,50 @@ test('shows rejected request parameters in the provider editor without leaking t
     })
   }
 })
+
+test('lists the infinite-canvas recommended providers as their own category with an empty key', async ({
+  page
+}) => {
+  await page.locator('a[href="#/models"]').click()
+  await page.getByTestId('add-provider').click()
+  const catalog = page.getByTestId('add-provider-catalog')
+  await expect(catalog.getByText('infinite-canvas').first()).toBeVisible()
+  const recommended = [
+    'kunrouai',
+    'modelgo',
+    'apimart',
+    'atlascloud',
+    'metaso',
+    '88api',
+    'infistar',
+    'compshare',
+    'khala',
+    'packycode',
+    'klong',
+    'heyroute'
+  ]
+  for (const id of recommended) {
+    await expect(catalog.getByTestId(`add-provider-preset-${id}`)).toBeVisible()
+  }
+  await catalog.getByTestId('add-provider-preset-apimart').click()
+  const create = page.getByRole('dialog', { name: '新建提供商', exact: true })
+  await expect(create).toBeVisible()
+  await expect(create.getByLabel('API 基础 URL', { exact: true })).toHaveValue(
+    'https://api.apimart.ai/v1'
+  )
+  // The API key is never prefilled: the user still enters their own key.
+  await expect(create.getByLabel('API 密钥', { exact: true })).toHaveValue('')
+})
+
+test('opens the infinite-canvas recommended providers from the models tab', async ({ page }) => {
+  await page.locator('a[href="#/models"]').click()
+  await page.getByTestId('provider-tab-models').click()
+  await page.getByTestId('models-add-provider').click()
+  const catalog = page.getByTestId('add-provider-catalog')
+  await expect(catalog).toBeVisible()
+  await expect(catalog.getByTestId('add-provider-preset-kunrouai')).toBeVisible()
+  // Searching the category name keeps the recommended providers listed.
+  await page.getByTestId('add-provider-search').fill('infinite-canvas')
+  await expect(catalog.getByTestId('add-provider-preset-kunrouai')).toBeVisible()
+  await expect(catalog.getByTestId('add-provider-preset-heyroute')).toBeVisible()
+})

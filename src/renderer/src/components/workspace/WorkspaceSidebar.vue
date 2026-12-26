@@ -60,7 +60,7 @@ import {
   getSessionContextMenuLabels
 } from '@shared/workspace/context-menu-labels'
 import { getActiveVisualSkin } from '@renderer/utils/visual-skin'
-import { isMingDynastySkin } from '@renderer/utils/skin-catalog'
+import { usesThemedContextMenu } from '@renderer/utils/skin-catalog'
 import { rendererPlatformHint } from '@renderer/utils/provider-credentials'
 import {
   canPickFoldersAndFilesTogether,
@@ -204,7 +204,7 @@ const activeProviderKey = computed(() => agent.state?.model?.provider ?? models.
 const activeModelId = computed(() => agent.state?.model?.id ?? models.active.modelId)
 const mingDynastyActive = computed(() => {
   const skin = getActiveVisualSkin(settings.settings)?.id
-  return isMingDynastySkin(skin)
+  return usesThemedContextMenu(skin)
 })
 const menuPlatform = computed(
   () =>
@@ -290,6 +290,10 @@ const sidebarMenuEntries = computed<SidebarMenuEntry[]>(() => {
 
 function running(id: string): boolean {
   return agent.runningIds.includes(id)
+}
+
+function projectRunning(group: SessionProjectGroup): boolean {
+  return group.sessions.some((session) => running(session.id))
 }
 
 function sessionTitle(session: SessionInfo): string {
@@ -1355,6 +1359,10 @@ defineExpose({
                   v-if="workspace.isProjectPinned(group.projectKey)"
                   class="mr-1 size-3 shrink-0 text-[var(--text-tertiary)]"
                   :stroke-width="1.75"
+                />
+                <span
+                  v-if="projectRunning(group)"
+                  class="mr-1 size-1.5 shrink-0 rounded-full bg-[var(--success)]"
                 />
                 <button
                   type="button"

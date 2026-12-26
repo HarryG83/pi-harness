@@ -21,6 +21,14 @@ function sourceFiles(directory: string): string[] {
 }
 
 describe('localized copy', () => {
+  it('resolves the infinite-canvas catalog category label', () => {
+    const i18n = createI18n({ legacy: false, locale: 'zh-CN', messages })
+    expect(messages['en-US'].providerAccounts.catalogGroup['infinite-canvas']).toBe('infinite-canvas')
+    expect(messages['zh-CN'].providerAccounts.catalogGroup['infinite-canvas']).toBe('infinite-canvas')
+    expect(i18n.global.t('providerAccounts.catalogGroup.infinite-canvas')).toBe('infinite-canvas')
+    expect(i18n.global.t('providerAccounts.catalogHint.infinite-canvas')).toContain('infinite-canvas')
+  })
+
   it('keeps every locale message key in sync with English', () => {
     const english = leafPaths(messages['en-US']).sort()
     for (const locale of Object.keys(messages) as Array<keyof typeof messages>) {

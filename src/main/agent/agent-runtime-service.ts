@@ -75,6 +75,11 @@ import { smartCompactionGate } from './smart-compaction-gate'
 import { stopUserLocalModel } from './ollama-runner'
 import { smartCompactionThreshold } from '@shared/workspace/smart-compaction'
 import {
+  hostedPromptImageEntries,
+  hostMissingPayloadImages,
+  type ReferenceImageUploader
+} from '../agent-settings/reference-image-upload'
+import {
   isChatSlashCommandName,
   normalizeNativeSlashCommands
 } from '@shared/workspace/slash-command'
@@ -188,6 +193,7 @@ export class AgentSessionWrapper {
   private workspacePrompt = ''
   private abortRevision = 0
   private fileToolEnforcement: { remainingRequests: number } | null = null
+  private readonly hostedImageUrls = new Map<string, string>()
   private readonly toolSelection: ToolSelection
   private _alive = true
 
@@ -198,7 +204,8 @@ export class AgentSessionWrapper {
       entryId: string
     ) => Promise<{ cancelled: boolean; newSessionId?: string; newSessionFile?: string }>,
     private readonly syncChatGpt?: () => Promise<void>,
-    private readonly syncFreeModels?: (modelId?: string) => Promise<void>
+    private readonly syncFreeModels?: (modelId?: string) => Promise<void>,
+    private readonly imageHost?: ReferenceImageUploader
   ) {
     this.toolSelection = createToolSelection(toolRegistry(inner))
     if (systemPromptController) systemPromptController.toolSelection = this.toolSelection
@@ -765,6 +772,29 @@ export class AgentSessionWrapper {
     if (!sameInputCapabilities(currentModel?.input, effectiveInput)) {
       await this.inner.setModel({ ...model, input: [...effectiveInput] })
     }
+    const settingsManager = this.inner.settingsManager as {
+      getImageAutoResize?: () => boolean
+    }
+    const entries = await hostedPromptImageEntries(
+      this.imageHost,
+      images.map((image, index) => ({
+        base64: image.data,
+        mimeType: image.mimeType,
+        name: `image-${index + 1}`
+      })),
+      {
+        autoResizeImages:
+          typeof settingsManager.getImageAutoResize === 'function'
+            ? settingsManager.getImageAutoResize()
+            : true,
+        ...(model.inputLimits?.images?.resize
+          ? { resizeOptions: model.inputLimits.images.resize }
+          : {})
+      }
+    )
+    if (entries) {
+      for (const entry of entries) this.hostedImageUrls.set(entry.key, entry.url)
+    }
     return images
   }
 
@@ -784,7 +814,12 @@ export class AgentSessionWrapper {
   private installFileToolEnforcement(): void {
     const previous = this.inner.agent.onPayload
     this.inner.agent.onPayload = async (payload, model) => {
-      const transformed = (await previous?.(payload, model)) ?? payload
+      const base = (await previous?.(payload, model)) ?? payload
+      const transformed = await hostMissingPayloadImages(
+        base,
+        this.hostedImageUrls,
+        this.imageHost
+      )
       const activeModel = model ?? this.inner.model
       if (thinkingRejectsForcedToolChoice(transformed, activeModel)) {
         const record = transformed as Record<string, unknown>
@@ -976,7 +1011,8 @@ export class AgentRuntimeService implements AgentRuntime {
       providerNetwork?: DesktopSessionContext['providerNetwork']
     },
     private readonly chatGpt?: ChatGptAccounts,
-    private readonly freeModels?: FreeModelService
+    private readonly freeModels?: FreeModelService,
+    private readonly imageHost?: ReferenceImageUploader
   ) {}
 
   diagnostics(): { implementation: 'pi'; sdkLoaded: boolean } {
@@ -1451,7 +1487,8 @@ export class AgentRuntimeService implements AgentRuntime {
         }
       },
       syncChatGpt,
-      syncFreeModels
+      syncFreeModels,
+      this.imageHost
     )
     nativeRuntime.setBeforeSessionInvalidate(() => wrapper.detach())
     wrapper.setWorkspacePromptProvider(() => this.workspace?.getPrompt?.(realSessionId) ?? null)

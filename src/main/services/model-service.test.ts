@@ -426,6 +426,55 @@ it('fills preset thinking levels only for imported models that never declared re
   expect(patchModels).not.toHaveBeenCalled()
 })
 
+it('fills catalog image input for discovered vision models in models.json', async () => {
+  let models = {
+    providers: {
+      geeknow: {
+        api: 'openai-completions',
+        baseUrl: 'https://geeknow.ai/v1',
+        vendorOption: { keep: true },
+        models: [
+          { id: 'gpt-5.5', name: 'gpt-5.5', input: ['text'], vendorModelOption: true },
+          { id: 'custom-vision', input: ['text'] },
+          { id: 'gpt-6-sol', input: ['text', 'image'] }
+        ]
+      }
+    } as Record<string, PiProviderConfig>
+  }
+  const patchModels = vi.fn(
+    async (mutate: (current: typeof models) => typeof models, options: { reason?: string }) => {
+      expect(options.reason).toBe('fill model image input')
+      models = mutate(models)
+    }
+  )
+  const meta = {
+    providers: {},
+    models: {},
+    capabilities: {},
+    builtinSkills: { schemaVersion: 1, installed: {} }
+  } as AppMetadata
+  const service = new ModelService(
+    { read: async () => ({ models, settings: {} }), patchModels } as never,
+    { read: async () => meta } as never
+  )
+
+  expect(await service.fillCatalogVision()).toBe(1)
+  const [gpt55, custom, alreadyVision] = models.providers.geeknow.models!
+  expect(gpt55).toEqual({
+    id: 'gpt-5.5',
+    name: 'gpt-5.5',
+    input: ['text', 'image'],
+    vendorModelOption: true
+  })
+  expect(custom).toEqual({ id: 'custom-vision', input: ['text'] })
+  expect(alreadyVision).toEqual({ id: 'gpt-6-sol', input: ['text', 'image'] })
+  expect(models.providers.geeknow.vendorOption).toEqual({ keep: true })
+
+  patchModels.mockClear()
+  expect(await service.fillCatalogVision()).toBe(0)
+  expect(patchModels).not.toHaveBeenCalled()
+})
+
 describe('media metadata merge', () => {
   const form = (media?: Record<string, unknown>) =>
     ({

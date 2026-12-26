@@ -59,6 +59,12 @@ import { loadPiCodingAgent } from './pi-sdk'
 import { assertMcpNodeExecution } from '../runtime/node-execution-guard'
 import { smartCompactionGate } from './smart-compaction-gate'
 import { stopUserLocalModel, userLocalModelBaseUrl } from './ollama-runner'
+import {
+  hostedPromptImageEntries,
+  type PromptImageResizeOptions,
+  type ReferenceImageUploader
+} from '../agent-settings/reference-image-upload'
+import { log } from '../services/logger'
 
 interface DesktopSnapshot {
   tools: HarnessTool[]
@@ -116,6 +122,8 @@ interface LiveSession {
   commandName: string
   /** Loopback model server for this session, excluding the in-app gateway proxy. */
   localModelBaseUrl: string | null
+  /** Provider/model currently selected in this Pi process. */
+  model?: { provider: string; id: string }
   /** Undefined keeps the legacy fail-closed containment for unspecified modes. */
   permissionMode: PermissionMode | undefined
   pendingPermissions: Map<string, (approved: boolean) => void>
@@ -152,6 +160,7 @@ export class PiRpcRuntime implements HarnessAdapter {
       chatGpt?: Pick<ChatGptAccounts, 'list' | 'hasSelectableModel' | 'fetchResponses'>
       freeModels?: FreeModelService
       workspace?: ConstructorParameters<typeof AgentRuntimeService>[1]
+      imageHost?: ReferenceImageUploader
     }
   ) {
     if (options.chatGpt || options.workspace?.providerNetwork)
@@ -305,6 +314,26 @@ export class PiRpcRuntime implements HarnessAdapter {
     }
     const bridge = new DesktopBridge(async (method, params) => {
       if (method === 'summary_defaults') return compactionDefaults(params)
+      if (method === 'image_host_enabled') {
+        const host = this.options.imageHost
+        if (!host || typeof host.settings !== 'function') return false
+        try {
+          return (await host.settings()).enabled === true
+        } catch {
+          return false
+        }
+      }
+      if (method === 'image_host_upload') {
+        const host = this.options.imageHost
+        if (!host) throw new AgentError('Image hosting is unavailable')
+        const base64 = typeof params.base64 === 'string' ? params.base64 : ''
+        const mimeType = typeof params.mimeType === 'string' ? params.mimeType : ''
+        const name = typeof params.name === 'string' && params.name ? params.name : 'image'
+        if (!base64 || !mimeType) throw new AgentError('Invalid image upload request')
+        const result = await host.upload({ base64, mimeType, name })
+        log.media.info('reference image uploaded', { bytes: result.bytes, url: result.url })
+        return { url: result.url }
+      }
       if (
         method === 'provider_settings' &&
         typeof params.provider === 'string' &&
@@ -528,6 +557,7 @@ export class PiRpcRuntime implements HarnessAdapter {
         sessionFile?: string
         model?: { provider: string; id: string }
       }
+      live.model = state.model
       if (
         (chatGptSelected || freeSelected) &&
         (state.model?.provider !== intended?.provider || state.model?.id !== intended?.modelId)
@@ -580,6 +610,59 @@ export class PiRpcRuntime implements HarnessAdapter {
     if (!live) throw new AgentError('Pi session is unavailable')
     return live
   }
+  private async promptImageOptions(live: LiveSession): Promise<PromptImageResizeOptions> {
+    const agentDir = this.options.configDir()
+    let autoResizeImages = true
+    let resizeOptions: PromptImageResizeOptions['resizeOptions']
+    try {
+      const settings = JSON.parse(await fs.readFile(path.join(agentDir, 'settings.json'), 'utf8')) as {
+        images?: { autoResize?: unknown }
+      }
+      if (typeof settings?.images?.autoResize === 'boolean')
+        autoResizeImages = settings.images.autoResize
+    } catch {
+      /* Pi's default is enabled */
+    }
+    try {
+      const models = JSON.parse(await fs.readFile(path.join(agentDir, 'models.json'), 'utf8')) as {
+        providers?: Record<
+          string,
+          {
+            models?: Array<{
+              id?: string
+              inputLimits?: { images?: { resize?: PromptImageResizeOptions['resizeOptions'] } }
+            }>
+          }
+        >
+      }
+      const provider = live.model?.provider
+      const modelId = live.model?.id
+      resizeOptions = provider
+        ? models?.providers?.[provider]?.models?.find((entry) => entry.id === modelId)?.inputLimits
+            ?.images?.resize
+        : undefined
+    } catch {
+      /* Defaults match Pi's own resize profile */
+    }
+    return { autoResizeImages, ...(resizeOptions ? { resizeOptions } : {}) }
+  }
+  private async hostImages(live: LiveSession, images: unknown): Promise<void> {
+    if (!Array.isArray(images) || !images.length) return
+    const entries = await hostedPromptImageEntries(
+      this.options.imageHost,
+      images.map((image, index) => {
+        const attachment = image as { data: string; mimeType: string }
+        return {
+          base64: attachment.data,
+          mimeType: attachment.mimeType,
+          name: `image-${index + 1}`
+        }
+      }),
+      await this.promptImageOptions(live)
+    )
+    if (!entries || !entries.length) return
+    await live.bridge.request('image_host_map', { entries })
+  }
   async prompt(id: string, message: string, options: HarnessPromptOptions = {}): Promise<unknown> {
     if (this.closing || this.maintenance || this.runtimes.isChanging())
       throw new AgentError('Wait for runtime maintenance to finish')
@@ -601,6 +684,7 @@ export class PiRpcRuntime implements HarnessAdapter {
       // not converge (and stop the session) while it is summarizing.
       this.clearNoProgress(live)
       await this.ensureSmartCompaction(live)
+      await this.hostImages(live, options.images)
       if (!wasBusy) this.armNoProgress(live)
       const result = await live.client.request({
         type: 'prompt',
@@ -1018,6 +1102,7 @@ export class PiRpcRuntime implements HarnessAdapter {
         if (live.slashCommand) throw new AgentError('Wait for the command to finish')
         const error = validateAgentImages(command.images)
         if (error) throw new AgentError(error)
+        await this.hostImages(live, command.images)
         return live.client.request({
           type: command.type,
           message: String(command.message ?? ''),
@@ -1032,11 +1117,13 @@ export class PiRpcRuntime implements HarnessAdapter {
         if (String(command.provider ?? '').startsWith(CHATGPT_PROVIDER_PREFIX))
           await live.bridge.request('chatgpt_sync')
         const provider = String(command.provider ?? '')
+        const modelId = String(command.modelId ?? '')
         const result = await live.client.request({
           type: 'set_model',
           provider,
-          modelId: String(command.modelId ?? '')
+          modelId
         })
+        live.model = { provider, id: modelId }
         live.localModelBaseUrl = await userLocalModelBaseUrl(this.options.configDir(), provider)
         return result
       }

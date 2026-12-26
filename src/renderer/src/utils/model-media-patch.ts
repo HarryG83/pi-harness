@@ -12,7 +12,16 @@ type MediaForm = NonNullable<ModelForm['media']>
 export function toIpcModelMedia(
   media: MediaForm,
   routing: {
+    /** Legacy protocol selector; kept so an older build still reads a routing. */
     protocol: VideoProtocolId | null
+    /** Media call script of a video model; `null` leaves the script inferred. */
+    scriptId?: string | null
+    /** Custom video script source; `null` uses the builtin script of the id. */
+    script?: string | null
+    /** Image call script of an image model; `null` leaves it inferred. */
+    imageScriptId?: string | null
+    /** Custom image script source; `null` uses the builtin script of the id. */
+    imageScript?: string | null
     customJson: VideoModelMedia['customJson'] | null
     generationDefaults: VideoModelMedia['generationDefaults'] | null
     overrides: VideoModelMedia['overrides'] | null
@@ -32,6 +41,10 @@ export function toIpcModelMedia(
       ? { t2v: media.video.t2v === true, i2v: media.video.i2v === true }
       : null,
     protocol: routing.protocol,
+    scriptId: routing.scriptId ?? null,
+    script: routing.script ?? null,
+    imageScriptId: routing.imageScriptId ?? null,
+    imageScript: routing.imageScript ?? null,
     timeoutMs: routing.timeoutMs,
     maxPromptLength: routing.maxPromptLength,
     generationDefaults: routing.generationDefaults ?? null,

@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Search,
   Trash2,
-  Wand2,
   X
 } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
@@ -21,23 +20,20 @@ import { callApi, getApi, getErrorMessage } from '@renderer/composables/useApi'
 import { useProjectInstructions } from '@renderer/composables/useProjectInstructions'
 import { useMediaProjects, type MediaProject } from '@renderer/features/media-projects/store'
 import { useMediaSessions, type MediaSession } from '@renderer/features/media-sessions/store'
-import { usePromptStudio } from '@renderer/features/prompt-studio/store'
-import type { PromptHistoryEntry } from '@renderer/features/prompt-studio/history'
 
 /**
- * Media left panel: the prompt/image/video tabs and, per tab, its own
- * navigation. The image and video sessions are kept apart from Home's chat
+ * Media left panel: the image/video tabs and, per tab, its own navigation.
+ * The image and video sessions are kept apart from Home's chat
  * sessions, and so is the project list: a folder imported for chat is not a
  * media destination. Folders are added here with the import button.
  */
 const scope = defineModel<'session' | 'project'>('scope', { required: true })
 const projectRoot = defineModel<string | null>('projectRoot', { required: true })
-const props = defineProps<{ kind: 'prompt' | 'image' | 'video' }>()
+const props = defineProps<{ kind: 'image' | 'video' }>()
 
 const { t } = useI18n()
 const sessions = useMediaSessions()
 const projects = useMediaProjects()
-const promptStudio = usePromptStudio()
 const { openProjectInstructions } = useProjectInstructions()
 
 const query = ref('')
@@ -48,10 +44,8 @@ const editingName = ref('')
 const projectMenu = ref<{ project: MediaProject; x: number; y: number } | null>(null)
 
 const mediaKind = computed(() => (props.kind === 'video' ? 'video' : 'image'))
-const isPrompt = computed(() => props.kind === 'prompt')
 
 const tabs = computed(() => [
-  { to: '/media/prompt', label: t('promptStudio.title'), icon: Wand2, test: 'media-tab-prompt' },
   { to: '/media/image', label: t('imageStudio.title'), icon: ImageIcon, test: 'media-tab-image' },
   { to: '/media/video', label: t('videoStudio.title'), icon: Clapperboard, test: 'media-tab-video' }
 ])
@@ -86,21 +80,7 @@ const projectMenuEntries = computed(() => [
   }
 ])
 
-const historyEntries = computed(() =>
-  promptStudio.historyEntries.filter((entry) => {
-    if (!search.value) return true
-    return (
-      entry.description.toLowerCase().includes(search.value) ||
-      entry.result.prompt.toLowerCase().includes(search.value)
-    )
-  })
-)
-
 function refreshNavigation(): void {
-  if (isPrompt.value) {
-    void promptStudio.loadHistory()
-    return
-  }
   sessions.ensure(mediaKind.value)
   void projects.ensureLoaded()
 }
@@ -110,7 +90,7 @@ function refreshNavigation(): void {
  * focus and when the media pages are entered.
  */
 function onWindowFocus(): void {
-  if (!isPrompt.value) void projects.sync()
+  void projects.sync()
 }
 
 onMounted(() => {
@@ -206,22 +186,6 @@ async function runProjectMenuAction(id: string): Promise<void> {
   if (!menu) return
   if (id === 'instructions') await openProjectInstructions(menu.project.root)
 }
-
-function restoreHistory(entry: PromptHistoryEntry): void {
-  void promptStudio.restoreHistory(entry)
-}
-
-function clearHistory(): void {
-  void promptStudio.clearHistory()
-}
-
-function historyTitle(entry: PromptHistoryEntry): string {
-  return entry.description.trim() || entry.result.prompt.trim() || t('mediaSidebar.historyUntitled')
-}
-
-function historyTime(entry: PromptHistoryEntry): string {
-  return new Date(entry.createdAt).toLocaleString()
-}
 </script>
 
 <template>
@@ -239,13 +203,17 @@ function historyTime(entry: PromptHistoryEntry): string {
         :data-testid="tab.test"
         active-class="is-active"
       >
-        <component :is="tab.icon" class="size-3.5 shrink-0" :stroke-width="1.75" aria-hidden="true" />
+        <component
+          :is="tab.icon"
+          class="size-3.5 shrink-0"
+          :stroke-width="1.75"
+          aria-hidden="true"
+        />
         <span class="media-tab__label">{{ tab.label }}</span>
       </RouterLink>
     </nav>
 
     <div
-      v-if="!isPrompt"
       class="flex min-h-[var(--height-page-header)] shrink-0 flex-wrap items-center justify-between gap-2 px-3 py-3"
     >
       <button
@@ -301,186 +269,121 @@ function historyTime(entry: PromptHistoryEntry): string {
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-      <template v-if="isPrompt">
-        <section data-testid="media-history-section">
-          <div class="media-sidebar__heading-row">
-            <p class="media-sidebar__heading">{{ $t('mediaSidebar.history') }}</p>
-            <button
-              v-if="historyEntries.length"
-              type="button"
-              class="media-sidebar__heading-action"
-              data-testid="media-history-clear"
-              :title="$t('mediaSidebar.historyClear')"
-              :aria-label="$t('mediaSidebar.historyClear')"
-              @click="clearHistory"
-            >
-              <Trash2 class="size-3.5" :stroke-width="1.75" aria-hidden="true" />
-              <span>{{ $t('mediaSidebar.historyClearAction') }}</span>
-            </button>
-          </div>
-          <EmptyState
-            v-if="!historyEntries.length"
-            :title="$t('mediaSidebar.noHistory')"
-            :description="$t('mediaSidebar.historyHint')"
-            :icon="Wand2"
-          />
-          <div
-            v-for="entry in historyEntries"
-            :key="entry.id"
-            class="media-sidebar__history"
-            :class="promptStudio.activeHistoryId === entry.id ? 'is-active' : ''"
-            :data-testid="`media-history-row-${entry.id}`"
+      <section data-testid="media-session-section">
+        <div class="media-sidebar__heading-row">
+          <p class="media-sidebar__heading">{{ $t('mediaSidebar.sessions') }}</p>
+          <button
+            v-if="kindSessions.length"
+            type="button"
+            class="media-sidebar__heading-action"
+            data-testid="media-session-clear"
+            :title="$t('mediaSidebar.sessionClear')"
+            :aria-label="$t('mediaSidebar.sessionClear')"
+            @click="clearSessions"
           >
-            <button
-              type="button"
-              class="media-sidebar__history-open"
-              :title="historyTitle(entry)"
-              @click="restoreHistory(entry)"
-            >
-              <Wand2 class="size-3.5 shrink-0" :stroke-width="1.7" aria-hidden="true" />
-              <span class="min-w-0 flex-1">
-                <span class="media-sidebar__history-title">{{ historyTitle(entry) }}</span>
-                <span class="media-sidebar__history-meta">{{ historyTime(entry) }}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              class="media-sidebar__remove"
-              :title="$t('mediaSidebar.historyRemove')"
-              :aria-label="$t('mediaSidebar.historyRemove')"
-              @click="promptStudio.removeHistory(entry.id)"
-            >
-              <X class="size-3.5" :stroke-width="1.75" />
-            </button>
-          </div>
-        </section>
-      </template>
-
-      <template v-else>
-        <section data-testid="media-session-section">
-          <div class="media-sidebar__heading-row">
-            <p class="media-sidebar__heading">{{ $t('mediaSidebar.sessions') }}</p>
-            <button
-              v-if="kindSessions.length"
-              type="button"
-              class="media-sidebar__heading-action"
-              data-testid="media-session-clear"
-              :title="$t('mediaSidebar.sessionClear')"
-              :aria-label="$t('mediaSidebar.sessionClear')"
-              @click="clearSessions"
-            >
-              <Trash2 class="size-3.5" :stroke-width="1.75" aria-hidden="true" />
-              <span>{{ $t('mediaSidebar.sessionClearAction') }}</span>
-            </button>
-          </div>
-          <EmptyState
-            v-if="!mediaSessions.length"
-            :title="$t('mediaSidebar.noSessions')"
-            :description="$t('workspace.noSessionsHint')"
-            :icon="MessageSquarePlus"
+            <Trash2 class="size-3.5" :stroke-width="1.75" aria-hidden="true" />
+            <span>{{ $t('mediaSidebar.sessionClearAction') }}</span>
+          </button>
+        </div>
+        <EmptyState
+          v-if="!mediaSessions.length"
+          :title="$t('mediaSidebar.noSessions')"
+          :description="$t('workspace.noSessionsHint')"
+          :icon="MessageSquarePlus"
+        />
+        <div v-for="session in mediaSessions" :key="session.id" class="media-sidebar__row-wrap">
+          <input
+            v-if="editingId === session.id"
+            v-model="editingName"
+            class="media-sidebar__rename"
+            :aria-label="$t('mediaSidebar.sessions')"
+            :data-testid="`media-session-rename-${session.id}`"
+            @keydown.enter.prevent="commitRename"
+            @keydown.esc.prevent="editingId = ''"
+            @blur="commitRename"
           />
-          <div
-            v-for="session in mediaSessions"
-            :key="session.id"
-            class="media-sidebar__row-wrap"
+          <button
+            v-else
+            type="button"
+            class="media-sidebar__row"
+            :class="activeSessionId === session.id ? 'is-active' : ''"
+            :data-testid="`media-session-row-${session.id}`"
+            :title="session.name"
+            :aria-pressed="activeSessionId === session.id"
+            @click="selectSession(session.id)"
+            @dblclick="startRename(session)"
           >
-            <input
-              v-if="editingId === session.id"
-              v-model="editingName"
-              class="media-sidebar__rename"
-              :aria-label="$t('mediaSidebar.sessions')"
-              :data-testid="`media-session-rename-${session.id}`"
-              @keydown.enter.prevent="commitRename"
-              @keydown.esc.prevent="editingId = ''"
-              @blur="commitRename"
-            />
-            <button
-              v-else
-              type="button"
-              class="media-sidebar__row"
-              :class="activeSessionId === session.id ? 'is-active' : ''"
-              :data-testid="`media-session-row-${session.id}`"
-              :title="session.name"
-              :aria-pressed="activeSessionId === session.id"
-              @click="selectSession(session.id)"
-              @dblclick="startRename(session)"
-            >
-              <MessageSquarePlus
-                class="size-3.5 shrink-0"
-                :stroke-width="1.7"
-                aria-hidden="true"
-              />
-              <span class="min-w-0 flex-1 truncate">{{ session.name }}</span>
-            </button>
-            <button
-              v-if="editingId !== session.id"
-              type="button"
-              class="media-sidebar__row-action"
-              :title="$t('common.edit')"
-              :aria-label="$t('common.edit')"
-              @click="startRename(session)"
-            >
-              <Pencil class="size-3" :stroke-width="1.75" />
-            </button>
-            <button
-              type="button"
-              class="media-sidebar__row-action"
-              :title="$t('common.delete')"
-              :aria-label="$t('common.delete')"
-              :data-testid="`media-session-delete-${session.id}`"
-              @click="removeSession(session.id)"
-            >
-              <Trash2 class="size-3" :stroke-width="1.75" />
-            </button>
-          </div>
-        </section>
-
-        <section class="mt-4" data-testid="media-project-section">
-          <p class="media-sidebar__heading">{{ $t('mediaSidebar.projects') }}</p>
-          <EmptyState
-            v-if="!mediaProjects.length"
-            :title="$t('mediaSidebar.noProjects')"
-            :description="$t('workspace.dropProjectHint')"
-            :icon="FolderOpen"
-          />
-          <div v-for="project in mediaProjects" :key="project.key" class="media-sidebar__row-wrap">
-            <button
-              type="button"
-              class="media-sidebar__row"
-              :class="projectRoot === project.root ? 'is-active' : ''"
-              :data-testid="`media-project-row-${project.key}`"
-              :title="project.root"
-              :aria-pressed="projectRoot === project.root"
-              @click="selectProject(project.root)"
-              @contextmenu="onProjectContextMenu(project, $event)"
-            >
-              <Folder class="size-3.5 shrink-0" :stroke-width="1.7" aria-hidden="true" />
-              <span class="min-w-0 flex-1 truncate">{{ project.name }}</span>
-            </button>
-            <button
-              type="button"
-              class="media-sidebar__row-action"
-              :title="$t('common.delete')"
-              :aria-label="$t('common.delete')"
-              @click="removeProject(project.root)"
-            >
-              <X class="size-3" :stroke-width="1.75" />
-            </button>
-          </div>
-          <p
-            v-if="scope === 'project' && projectRoot"
-            class="media-sidebar__path"
-            :title="projectRoot"
-            data-testid="media-project-path"
+            <MessageSquarePlus class="size-3.5 shrink-0" :stroke-width="1.7" aria-hidden="true" />
+            <span class="min-w-0 flex-1 truncate">{{ session.name }}</span>
+          </button>
+          <button
+            v-if="editingId !== session.id"
+            type="button"
+            class="media-sidebar__row-action"
+            :title="$t('common.edit')"
+            :aria-label="$t('common.edit')"
+            @click="startRename(session)"
           >
-            {{ projectRoot }}
-          </p>
-        </section>
+            <Pencil class="size-3" :stroke-width="1.75" />
+          </button>
+          <button
+            type="button"
+            class="media-sidebar__row-action"
+            :title="$t('common.delete')"
+            :aria-label="$t('common.delete')"
+            :data-testid="`media-session-delete-${session.id}`"
+            @click="removeSession(session.id)"
+          >
+            <Trash2 class="size-3" :stroke-width="1.75" />
+          </button>
+        </div>
+      </section>
 
-        <p class="media-sidebar__note">
-          {{ $t(`mediaSidebar.hint.${scope}`, { kind: $t(`mediaSidebar.kind.${mediaKind}`) }) }}
+      <section class="mt-4" data-testid="media-project-section">
+        <p class="media-sidebar__heading">{{ $t('mediaSidebar.projects') }}</p>
+        <EmptyState
+          v-if="!mediaProjects.length"
+          :title="$t('mediaSidebar.noProjects')"
+          :description="$t('workspace.dropProjectHint')"
+          :icon="FolderOpen"
+        />
+        <div v-for="project in mediaProjects" :key="project.key" class="media-sidebar__row-wrap">
+          <button
+            type="button"
+            class="media-sidebar__row"
+            :class="projectRoot === project.root ? 'is-active' : ''"
+            :data-testid="`media-project-row-${project.key}`"
+            :title="project.root"
+            :aria-pressed="projectRoot === project.root"
+            @click="selectProject(project.root)"
+            @contextmenu="onProjectContextMenu(project, $event)"
+          >
+            <Folder class="size-3.5 shrink-0" :stroke-width="1.7" aria-hidden="true" />
+            <span class="min-w-0 flex-1 truncate">{{ project.name }}</span>
+          </button>
+          <button
+            type="button"
+            class="media-sidebar__row-action"
+            :title="$t('common.delete')"
+            :aria-label="$t('common.delete')"
+            @click="removeProject(project.root)"
+          >
+            <X class="size-3" :stroke-width="1.75" />
+          </button>
+        </div>
+        <p
+          v-if="scope === 'project' && projectRoot"
+          class="media-sidebar__path"
+          :title="projectRoot"
+          data-testid="media-project-path"
+        >
+          {{ projectRoot }}
         </p>
-      </template>
+      </section>
+
+      <p class="media-sidebar__note">
+        {{ $t(`mediaSidebar.hint.${scope}`, { kind: $t(`mediaSidebar.kind.${mediaKind}`) }) }}
+      </p>
     </div>
 
     <ContextMenu
@@ -502,7 +405,7 @@ function historyTime(entry: PromptHistoryEntry): string {
 }
 .media-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   flex-shrink: 0;
   padding: 10px 8px 8px;
@@ -681,63 +584,5 @@ function historyTime(entry: PromptHistoryEntry): string {
   color: var(--text-tertiary);
   font-size: 11px;
   line-height: 1.5;
-}
-.media-sidebar__history {
-  display: flex;
-  align-items: flex-start;
-  gap: 2px;
-  margin-bottom: 2px;
-  padding: 2px;
-  border-radius: var(--radius-sm);
-}
-.media-sidebar__history:hover {
-  background: var(--bg-hover);
-}
-.media-sidebar__history.is-active {
-  background: var(--bg-hover);
-}
-.media-sidebar__history-open {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 4px 6px;
-  color: var(--text-secondary);
-  text-align: left;
-}
-.media-sidebar__history-title {
-  display: block;
-  overflow: hidden;
-  color: var(--text-primary);
-  font-size: 12.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.media-sidebar__history-meta {
-  display: block;
-  margin-top: 2px;
-  color: var(--text-tertiary);
-  font-size: 10.5px;
-}
-.media-sidebar__remove {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin-top: 2px;
-  border-radius: 6px;
-  color: var(--text-tertiary);
-  opacity: 0;
-}
-.media-sidebar__history:hover .media-sidebar__remove,
-.media-sidebar__remove:focus-visible {
-  opacity: 1;
-}
-.media-sidebar__remove:hover {
-  background: var(--bg-surface);
-  color: var(--danger);
 }
 </style>

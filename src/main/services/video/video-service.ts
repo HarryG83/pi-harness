@@ -19,15 +19,17 @@ import type { JsonStore } from '../storage'
 import type { FileAccessService } from '../../files/file-access-service'
 import type { ProviderService } from '../provider-service'
 import { NotFoundError, ValidationError } from '../errors'
+import { log } from '../logger'
+import {
+  referenceImageName,
+  uploadReferenceImage,
+  type ReferenceImageUploader
+} from '../../agent-settings/reference-image-upload'
 import { userDataDir } from '../app-paths'
 import { videoGenerationRequestSchema } from '@shared/schemas/video'
 import { resolveMediaTimeoutMs } from '@shared/media/timeout'
 import { resolveVideoPromptLimit, videoPromptLength } from '@shared/video/prompt-limit'
-import {
-  inferVideoProtocol,
-  isVideoProtocolId,
-  resolveVideoCapabilities
-} from '@shared/models/video-model'
+import { resolveVideoCapabilities } from '@shared/models/video-model'
 import {
   declaredVideoCapabilities,
   videoMediaFromConfig
@@ -35,27 +37,31 @@ import {
 import {
   VIDEO_PARAMETER_NAMES,
   type VideoGenerationResult,
+  type VideoModelConfig,
   type VideoOutputTarget,
   type VideoParameterName,
   type VideoParameterValue,
-  type VideoProtocolId,
   type VideoTaskView
 } from '@shared/video/types'
+import type { ProviderProfile } from '@shared/types/domain'
 import {
-  authorizationHeader,
-  buildVideoProbe,
-  buildVideoQuery,
-  buildVideoSubmit,
-  describeUpstreamState,
-  describeVideoSubmit,
-  parseVideoProbeResponse,
-  parseVideoQuery,
-  parseVideoSubmit,
-  type VideoProbeReadback,
-  type VideoRequestPlan,
-  type VideoRoute
-} from './video-protocols'
+  EMPTY_SCRIPT_LIBRARY,
+  findLibraryScript,
+  type MediaScriptLibrary
+} from '@shared/media-scripts'
 import { resolveVideoParameters, validateVideoParameters } from './video-parameters'
+import {
+  describeUpstreamState,
+  resolveVideoScript,
+  runVideoCreate,
+  runVideoProbe,
+  runVideoQuery,
+  validateVideoScript,
+  type VideoScriptInput,
+  type VideoScriptQueryOutcome,
+  type VideoScriptRoute
+} from './video-script-adapter'
+import { stripCredentialQuery } from '../media/media-script-runtime'
 import type { VideoTaskRecord, VideoTaskStore } from './video-task-store'
 
 const DEFAULT_POLL_INTERVAL_MS = 12_000
@@ -71,7 +77,8 @@ const PROBE_TIMEOUT_MS = 30_000
 export const GENERATED_MEDIA_DIRECTORY = 'generate'
 
 export interface VideoServiceOptions {
-  providers: Pick<ProviderService, 'get' | 'resolveProviderCredential' | 'readVideoModelConfig'>
+  providers: Pick<ProviderService, 'get' | 'resolveProviderCredential' | 'readVideoModelConfig'> &
+    Partial<Pick<ProviderService, 'listMediaScripts'>>
   store: VideoTaskStore
   settings: JsonStore<AppSettings>
   access: FileAccessService
@@ -79,6 +86,8 @@ export interface VideoServiceOptions {
   projects: { listProjectRoots: () => string[] }
   /** App profile folder; a session artifact is written under it. */
   userData?: string
+  /** Settings > image host; uploads the reference frame when enabled. */
+  imageHost?: ReferenceImageUploader
   fetchImpl?: typeof fetch
   pollIntervalMs?: number
   waitTimeoutMs?: number
@@ -120,11 +129,7 @@ export class VideoService {
       throw new ValidationError('This model is not declared image-to-video capable')
 
     const media = videoMediaFromConfig(video)
-    const protocol = requireVideoProtocol(media.protocol, provider.baseUrl)
-    if (protocol === 'custom-json' && !media.customJson)
-      throw new ValidationError(
-        'The custom-json video protocol needs a JSON mapping in the model media settings'
-      )
+    const script = resolveVideoScript(media, provider.baseUrl, await this.scriptLibrary())
 
     const call: Partial<Record<VideoParameterName, VideoParameterValue | undefined>> = {
       size: input.size,
@@ -139,53 +144,84 @@ export class VideoService {
       overrides: media.overrides,
       call
     })
-    const parameterErrors = [
-      ...errors,
-      ...validateVideoParameters({
-        protocol,
-        mode: input.mode,
-        capabilities,
-        values: resolution.values,
-        constraints: media.constraints
-      })
-    ]
-    if (parameterErrors.length)
-      throw new ValidationError(parameterErrors.join('; '), { errors: parameterErrors })
-
     const source = input.mode === 'i2v' ? decodeSourceImage(input.sourceImage!) : null
-    if (source && protocol === 'custom-json' && !media.customJson?.fields?.sourceImage)
-      throw new ValidationError(
-        'The custom-json mapping has no sourceImage field; image-to-video cannot be sent'
-      )
 
     const apiKey = await this.options.providers.resolveProviderCredential(provider)
     if (!apiKey && !provider.localNoAuth && !isLoopbackBaseUrl(provider.baseUrl))
       throw new ValidationError('No API key resolved for this provider. Re-enter the key and save.')
 
-    const route: VideoRoute = {
-      protocol,
+    const route: VideoScriptRoute = {
+      scriptId: script.scriptId,
+      source: script.source,
       baseUrl: normalizeRoot(provider.baseUrl),
       modelId: input.modelId,
       apiKey,
       headers: { ...provider.headers },
       authHeader: provider.authHeader,
+      localNoAuth: provider.localNoAuth || (!apiKey && isLoopbackBaseUrl(provider.baseUrl)),
       timeoutMs: resolveMediaTimeoutMs(media.timeoutMs, provider.timeout),
       ...(media.customJson ? { customJson: media.customJson } : {}),
-      ...(protocol === 'openai-videos' && media.openaiReference
-        ? { openaiReference: media.openaiReference }
-        : {})
+      ...(media.openaiReference ? { openaiReference: media.openaiReference } : {}),
+      imageHost: this.options.imageHost,
+      fetchImpl: this.fetchImpl
     }
+
+    const scriptInput: VideoScriptInput = {
+      prompt: input.prompt,
+      parameters: resolution.values,
+      ...(source ? { sourceImageDataUrl: source.dataUrl } : {}),
+      ...(input.sourceImage ? { sourceImage: input.sourceImage } : {}),
+      ...(input.watermark !== undefined ? { watermark: input.watermark } : {}),
+      ...(input.videoMode !== undefined ? { videoMode: input.videoMode } : {})
+    }
+
+    const parameterErrors = [
+      ...errors,
+      ...validateVideoParameters({
+        mode: input.mode,
+        capabilities,
+        values: resolution.values,
+        constraints: media.constraints,
+        scriptErrors: await validateVideoScript(route, scriptInput)
+      })
+    ]
+    if (parameterErrors.length)
+      throw new ValidationError(parameterErrors.join('; '), { errors: parameterErrors })
+
+    // The vendor validates the prompt only after the paid task is created, so
+    // an over-long prompt costs money and then fails. Refuse it here instead.
+    const promptLength = videoPromptLength(input.prompt)
+    const promptLimit = resolveVideoPromptLimit(media.maxPromptLength, true)
+    if (promptLimit !== null && promptLength > promptLimit)
+      throw new ValidationError(
+        `The prompt is ${promptLength} characters; this model accepts at most ${promptLimit}`,
+        { errors: [`prompt: size must be between 0 and ${promptLimit}`], limit: promptLimit }
+      )
+
+    // Upload the reference frame before claiming the fingerprint, so a failed
+    // upload leaves no task record behind and can simply be retried.
+    const sourceImageUrl =
+      source && input.sourceImage
+        ? await uploadReferenceImage(this.options.imageHost, {
+            base64: input.sourceImage.base64,
+            mimeType: input.sourceImage.mimeType,
+            name: referenceImageName(input.sourceImage.fileName, 'video-reference')
+          })
+        : null
 
     const fingerprint = sha256(
       JSON.stringify({
         providerKey: input.providerKey,
         baseUrl: route.baseUrl,
-        protocol,
+        scriptId: script.scriptId,
+        scriptHash: sha256(script.source),
         modelId: input.modelId,
         mode: input.mode,
         parameters: resolution.values,
         prompt: input.prompt,
         source: source?.hash ?? null,
+        ...(input.watermark !== undefined ? { watermark: input.watermark } : {}),
+        ...(input.videoMode !== undefined ? { videoMode: input.videoMode } : {}),
         resubmit: input.resubmit === true ? randomUUID() : null
       })
     )
@@ -196,11 +232,11 @@ export class VideoService {
       modelId: input.modelId,
       mode: input.mode,
       route: {
-        protocol,
+        protocol: script.scriptId,
+        scriptId: script.scriptId,
+        script: script.source,
         ...(media.customJson ? { customJson: media.customJson } : {}),
-        ...(protocol === 'openai-videos' && media.openaiReference
-          ? { openaiReference: media.openaiReference }
-          : {})
+        ...(media.openaiReference ? { openaiReference: media.openaiReference } : {})
       },
       taskId: null,
       submitted: false,
@@ -220,7 +256,7 @@ export class VideoService {
     })
 
     const resolvedView = {
-      protocol,
+      protocol: script.scriptId,
       values: resolution.values,
       sources: resolution.sources as Record<string, 'default' | 'model' | 'call'>,
       omitted: resolution.omitted
@@ -228,41 +264,55 @@ export class VideoService {
 
     // Same fingerprint: never pay twice. If the upstream task exists, resume it.
     if (!created) {
-      const resumed = record.taskId ? await this.poll(record, route, cancellation) : record
+      log.media.info('video: same request fingerprint, resuming existing task', {
+        operationId: record.operationId,
+        providerKey: input.providerKey,
+        modelId: input.modelId,
+        mode: input.mode,
+        taskId: record.taskId,
+        status: record.status
+      })
+      const resumed = record.taskId
+        ? await this.poll(
+            record,
+            await this.recordRoute(record, provider, apiKey, video),
+            cancellation
+          )
+        : record
       return { task: toView(resumed, input.prompt), resolved: resolvedView }
     }
 
-    // The vendor validates the prompt only after the paid task is created, so
-    // an over-long prompt costs money and then fails. Refuse it here instead.
-    const promptLength = videoPromptLength(input.prompt)
-    const promptLimit = resolveVideoPromptLimit(media.maxPromptLength, true)
-    if (promptLimit !== null && promptLength > promptLimit)
-      throw new ValidationError(
-        `The prompt is ${promptLength} characters; this model accepts at most ${promptLimit}`,
-        { errors: [`prompt: size must be between 0 and ${promptLimit}`], limit: promptLimit }
-      )
-
-    const submitPlan = buildVideoSubmit(route, {
-      prompt: input.prompt,
+    log.media.info('video: submitting task', {
+      operationId: record.operationId,
+      providerKey: input.providerKey,
+      modelId: input.modelId,
+      protocol: script.scriptId,
+      mode: input.mode,
+      endpoint: stripCredentialQuery(route.baseUrl),
       parameters: resolution.values,
-      ...(source ? { sourceImageDataUrl: source.dataUrl } : {})
+      promptChars: promptLength,
+      hostedSourceImage: Boolean(sourceImageUrl)
     })
-    // Field names only: this record is persisted, so it must never hold the
-    // base64 reference image or the prompt.
-    const submit = describeVideoSubmit(submitPlan)
 
-    let payload: unknown
-    try {
-      payload = (await this.requestJson(submitPlan, cancellation, requestTimeout(route))).payload
-    } catch (failure) {
+    const outcome = await runVideoCreate(
+      route,
+      { ...scriptInput, sourceImageUrl },
+      cancellation
+    )
+    if (outcome.error !== undefined) {
+      log.media.warn('video: submit request failed; task left submission_unknown', {
+        operationId: record.operationId,
+        protocol: script.scriptId,
+        error: sanitizeError(outcome.error)
+      })
       return {
         task: toView(
           await this.options.store.update(record.operationId, {
             submitted: true,
             status: 'submission_unknown',
             failedStage: 'submit',
-            submit,
-            error: sanitizeError(failure),
+            submit: outcome.submit,
+            error: sanitizeError(outcome.error),
             nextAction: 'check_usage_logs',
             message:
               'The create request did not return a usable answer. Do not resubmit until the usage log is checked.'
@@ -272,16 +322,20 @@ export class VideoService {
       }
     }
 
-    const outcome = parseVideoSubmit(route, payload)
     if (!outcome.taskId) {
+      log.media.warn('video: provider accepted request without a task id', {
+        operationId: record.operationId,
+        protocol: script.scriptId,
+        error: 'no task id returned'
+      })
       return {
         task: toView(
           await this.options.store.update(record.operationId, {
             submitted: true,
             status: 'submission_unknown',
             failedStage: 'submit',
-            submit,
-            error: sanitizeError(payload),
+            submit: outcome.submit,
+            error: 'The provider accepted the request without a task id',
             nextAction: 'check_usage_logs',
             message:
               'The provider accepted the request without a task id. Check the usage log before generating again.'
@@ -291,12 +345,18 @@ export class VideoService {
       }
     }
 
+    log.media.info('video: task submitted', {
+      operationId: record.operationId,
+      taskId: outcome.taskId,
+      status: outcome.status
+    })
+
     const submitted = await this.options.store.update(record.operationId, {
       submitted: true,
       taskId: outcome.taskId,
       status: outcome.status === 'completed' ? 'download_pending' : 'running',
       lastKnownStatus: outcome.status,
-      submit,
+      submit: outcome.submit,
       nextAction: 'query_video_task'
     })
 
@@ -332,19 +392,44 @@ export class VideoService {
       record.providerKey,
       record.modelId
     )
-    const route: VideoRoute = {
-      protocol: record.route.protocol,
+    const route = await this.recordRoute(record, provider, apiKey, video)
+    const resumed = await this.poll(record, route)
+    return { task: toView(resumed), resolved: emptyResolved(resumed) }
+  }
+
+  /**
+   * The script route of an existing task: the script recorded when the task
+   * was submitted, so polling never depends on later edits of the model.
+   */
+  private async recordRoute(
+    record: VideoTaskRecord,
+    provider: ProviderProfile,
+    apiKey: string | null,
+    video: VideoModelConfig | undefined
+  ): Promise<VideoScriptRoute> {
+    const scriptId = record.route.scriptId ?? record.route.protocol
+    const source =
+      record.route.script?.trim() ||
+      findLibraryScript(scriptId, 'video', await this.scriptLibrary())?.source
+    if (!source)
+      throw new ValidationError(
+        `This task used the "${scriptId}" video script, which this build does not provide`
+      )
+    return {
+      scriptId,
+      source,
       baseUrl: normalizeRoot(provider.baseUrl),
       modelId: record.modelId,
       apiKey,
       headers: { ...provider.headers },
       authHeader: provider.authHeader,
+      localNoAuth: provider.localNoAuth || (!apiKey && isLoopbackBaseUrl(provider.baseUrl)),
       timeoutMs: resolveMediaTimeoutMs(video?.timeoutMs, provider.timeout),
       ...(record.route.customJson ? { customJson: record.route.customJson } : {}),
-      ...(record.route.openaiReference ? { openaiReference: record.route.openaiReference } : {})
+      ...(record.route.openaiReference ? { openaiReference: record.route.openaiReference } : {}),
+      imageHost: this.options.imageHost,
+      fetchImpl: this.fetchImpl
     }
-    const resumed = await this.poll(record, route)
-    return { task: toView(resumed), resolved: emptyResolved(resumed) }
   }
 
   async list(limit?: number): Promise<VideoTaskView[]> {
@@ -361,7 +446,7 @@ export class VideoService {
     input: { providerKey?: string; modelId?: string },
     cancellation?: AbortSignal
   ): Promise<{
-    rejection: VideoProbeReadback
+    rejection: 'rejected' | 'unreadable'
     httpStatus: number
     /** Sanitized status endpoint; never carries a credential. */
     endpoint: string
@@ -375,60 +460,36 @@ export class VideoService {
     if (!provider) throw new NotFoundError(`Provider not found: ${providerKey}`)
     const video = await this.options.providers.readVideoModelConfig(providerKey, modelId)
     const media = videoMediaFromConfig(video)
-    const protocol = requireVideoProtocol(media.protocol, provider.baseUrl)
-    if (protocol === 'custom-json' && !media.customJson)
-      throw new ValidationError(
-        'The custom-json video protocol needs a JSON mapping in the model media settings'
-      )
+    const script = resolveVideoScript(media, provider.baseUrl, await this.scriptLibrary())
     const apiKey = await this.options.providers.resolveProviderCredential(provider)
-    const route: VideoRoute = {
-      protocol,
+    const route: VideoScriptRoute = {
+      scriptId: script.scriptId,
+      source: script.source,
       baseUrl: normalizeRoot(provider.baseUrl),
       modelId,
       apiKey,
       headers: { ...provider.headers },
       authHeader: provider.authHeader,
       localNoAuth: provider.localNoAuth || (!apiKey && isLoopbackBaseUrl(provider.baseUrl)),
-      timeoutMs: resolveMediaTimeoutMs(media.timeoutMs, provider.timeout),
-      ...(media.customJson ? { customJson: media.customJson } : {})
+      timeoutMs: PROBE_TIMEOUT_MS,
+      ...(media.customJson ? { customJson: media.customJson } : {}),
+      ...(media.openaiReference ? { openaiReference: media.openaiReference } : {}),
+      imageHost: this.options.imageHost,
+      fetchImpl: this.fetchImpl
     }
-    const plan = buildVideoProbe(route, PROBE_TASK_ID)
-    const endpoint = stripCredentialQuery(plan.url)
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
-    const unbind = bindSignal(controller, cancellation)
-    try {
-      const response = await this.fetchImpl(plan.url, {
-        method: plan.method,
-        headers: plan.headers,
-        body: plan.body,
-        signal: controller.signal,
-        redirect: 'error'
-      })
-      const credentialSent = Boolean(
-        route.apiKey &&
-          route.authHeader &&
-          Object.keys(plan.headers).some((name) => name.toLowerCase() === 'authorization')
-      )
-      let payload: unknown
-      // A 400 still carries the body code that decides whether the answer
-      // proves the credential (see parseVideoProbeResponse).
-      const bodyMatters =
-        !plan.binaryResult && (response.status === 200 || response.status === 400)
-      if (bodyMatters) {
-        const text = await response.text()
-        payload = text.length <= 64 * 1024 ? parseJson(text) : undefined
-      } else await response.body?.cancel().catch(() => undefined)
-      return {
-        rejection: parseVideoProbeResponse(route, response.status, payload, credentialSent),
-        httpStatus: response.status,
-        endpoint,
-        transport: 'node_fetch'
-      }
-    } finally {
-      clearTimeout(timer)
-      unbind()
+    const probe = await runVideoProbe(route, PROBE_TASK_ID, cancellation)
+    return {
+      rejection: probe.rejection,
+      httpStatus: probe.httpStatus,
+      endpoint: stripCredentialQuery(probe.endpoint),
+      transport: 'node_fetch'
     }
+  }
+
+  private async scriptLibrary(): Promise<MediaScriptLibrary> {
+    const read = this.options.providers.listMediaScripts
+    if (!read) return EMPTY_SCRIPT_LIBRARY
+    return await read.call(this.options.providers)
   }
 
   /** Serve a saved artifact by operation id; never by caller-supplied path. */
@@ -440,36 +501,21 @@ export class VideoService {
 
   private async poll(
     record: VideoTaskRecord,
-    route: VideoRoute,
+    route: VideoScriptRoute,
     cancellation?: AbortSignal
   ): Promise<VideoTaskRecord> {
     if (!record.taskId) return record
     if (record.status === 'download_pending') {
       // Recovery never regenerates: read the upstream task again for a fresh
       // result URL (signed URLs may have expired), then retry the download only.
-      const response = await this.requestJson(
-        buildVideoQuery(route, record.taskId),
-        cancellation,
-        requestTimeout(route)
-      ).catch(() => null)
-      const outcome = response
-        ? parseVideoQuery(route, response.payload, {
-            httpStatus: response.status,
-            taskId: record.taskId
-          })
-        : null
+      const outcome = await runVideoQuery(route, record.taskId, cancellation).catch(() => null)
       if (outcome?.resultUrl)
         return this.download(
           record,
           route,
           cancellation,
-          {
-            url: outcome.resultUrl,
-            requiresAuth: outcome.resultRequiresAuth
-          },
-          outcome.fallbackResultUrl
-            ? { url: outcome.fallbackResultUrl, requiresAuth: false }
-            : undefined
+          downloadTarget(outcome),
+          fallbackTarget(outcome)
         )
       return this.options.store.update(record.operationId, {
         status: 'download_pending',
@@ -491,16 +537,13 @@ export class VideoService {
 
       let outcome
       try {
-        const response = await this.requestJson(
-          buildVideoQuery(route, record.taskId),
-          cancellation,
-          requestTimeout(route)
-        )
-        outcome = parseVideoQuery(route, response.payload, {
-          httpStatus: response.status,
-          taskId: record.taskId
-        })
+        outcome = await runVideoQuery(route, record.taskId, cancellation)
       } catch (failure) {
+        log.media.warn('video: status check failed; task keeps running upstream', {
+          operationId: record.operationId,
+          taskId: record.taskId,
+          error: sanitizeError(failure)
+        })
         latest = await this.options.store.update(record.operationId, {
           status: 'pending',
           message: 'Status check failed; the task keeps running upstream.',
@@ -527,17 +570,18 @@ export class VideoService {
           pending,
           route,
           cancellation,
-          {
-            url: outcome.resultUrl,
-            requiresAuth: outcome.resultRequiresAuth
-          },
-          outcome.fallbackResultUrl
-            ? { url: outcome.fallbackResultUrl, requiresAuth: false }
-            : undefined
+          downloadTarget(outcome),
+          fallbackTarget(outcome)
         )
       }
 
       if (status === 'failed' || status === 'cancelled') {
+        log.media.warn('video: upstream task ended without a video', {
+          operationId: record.operationId,
+          taskId: record.taskId,
+          status,
+          error: outcome.error
+        })
         // The vendor's own words belong in `error`; a copy in `message` would
         // render the same sentence twice in the timeline.
         return this.options.store.update(record.operationId, {
@@ -577,21 +621,19 @@ export class VideoService {
 
   private async download(
     record: VideoTaskRecord,
-    route: VideoRoute,
+    route: VideoScriptRoute,
     cancellation: AbortSignal | undefined,
-    result: { url: string; requiresAuth: boolean },
-    fallback?: { url: string; requiresAuth: boolean }
+    result: DownloadTarget,
+    fallback?: DownloadTarget
   ): Promise<VideoTaskRecord> {
-    const fetchResult = (candidate: { url: string; requiresAuth: boolean }) =>
+    const fetchResult = (candidate: DownloadTarget) =>
       this.fetchBytes(
         candidate.url,
         candidate.requiresAuth
           ? {
               ...route.headers,
-              ...authHeader(route),
-              // Stability serves the video from the result endpoint, which only
-              // returns it for a video accept header.
-              ...(route.protocol === 'stability' ? { Accept: 'video/*' } : {})
+              ...downloadAuthHeader(route),
+              ...(candidate.headers ?? {})
             }
           : {},
         cancellation
@@ -626,6 +668,10 @@ export class VideoService {
     }
     try {
       const destination = await this.saveArtifact(record.operationId, bytes, record.target)
+      log.media.info('video: downloaded and saved', {
+        operationId: record.operationId,
+        bytes: bytes.byteLength
+      })
       return this.options.store.update(record.operationId, {
         status: 'completed',
         failedStage: null,
@@ -644,43 +690,6 @@ export class VideoService {
         message: 'The video is generated but was not saved. Retry the download; do not regenerate.',
         nextAction: 'retry_download'
       })
-    }
-  }
-
-  private async requestJson(
-    plan: VideoRequestPlan,
-    cancellation: AbortSignal | undefined,
-    timeoutMs: number
-  ): Promise<{ status: number; payload: unknown }> {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
-    const unbind = bindSignal(controller, cancellation)
-    try {
-      const response = await this.fetchImpl(plan.url, {
-        method: plan.method,
-        headers: plan.headers,
-        body: plan.body,
-        signal: controller.signal,
-        redirect: 'follow'
-      })
-      // A binary result endpoint answers with the artifact; only the status is
-      // meaningful, and reading it as text would buffer a whole video.
-      if (plan.binaryResult && response.ok) {
-        await response.body?.cancel().catch(() => undefined)
-        return { status: response.status, payload: undefined }
-      }
-      const text = await response.text()
-      if (!response.ok) throw new Error(`HTTP ${response.status}: ${sanitizeError(text)}`)
-      if (text.length > 4_000_000) throw new Error('The provider returned an oversized answer')
-      if (!text) return { status: response.status, payload: {} }
-      try {
-        return { status: response.status, payload: JSON.parse(text) as unknown }
-      } catch {
-        throw new Error('The provider returned a non-JSON answer')
-      }
-    } finally {
-      clearTimeout(timer)
-      unbind()
     }
   }
 
@@ -835,48 +844,34 @@ function sha256(value: string | Buffer): string {
   return createHash('sha256').update(value).digest('hex')
 }
 
-/**
- * A stored protocol can name one an older build offered and this one does not.
- * Falling back to inference would silently POST to an endpoint the model was
- * never configured for, so the stale value is a configuration error that names
- * the protocol and points at the settings.
- */
-function requireVideoProtocol(declared: string | undefined, baseUrl: string | null): VideoProtocolId {
-  if (declared === undefined) return inferVideoProtocol(baseUrl)
-  if (isVideoProtocolId(declared)) return declared
-  throw new ValidationError(
-    `This model is set to the "${declared}" video protocol, which this build no longer provides. Choose a video protocol in its media settings.`
-  )
-}
-
 function normalizeRoot(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, '')
 }
 
-/** Paid create/status calls share one model-level timeout. */
-function requestTimeout(route: VideoRoute): number {
-  return resolveMediaTimeoutMs(route.timeoutMs)
+interface DownloadTarget {
+  url: string
+  requiresAuth: boolean
+  headers?: Record<string, string>
 }
 
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown
-  } catch {
-    // The probe only classifies; a non-JSON body is simply unreadable.
-    return undefined
+function downloadTarget(outcome: VideoScriptQueryOutcome): DownloadTarget {
+  return {
+    url: outcome.resultUrl!,
+    requiresAuth: outcome.resultRequiresAuth,
+    ...(outcome.resultHeaders ? { headers: outcome.resultHeaders } : {})
   }
 }
 
-/** Diagnostics show the status endpoint, never a credential carried in the query. */
-function stripCredentialQuery(raw: string): string {
-  try {
-    const url = new URL(raw)
-    for (const name of [...url.searchParams.keys()])
-      if (/key|token|secret|password|signature|auth/i.test(name)) url.searchParams.delete(name)
-    return url.toString()
-  } catch {
-    return raw.replace(/\?.*$/, '')
-  }
+function fallbackTarget(outcome: VideoScriptQueryOutcome): DownloadTarget | undefined {
+  return outcome.fallbackResultUrl
+    ? { url: outcome.fallbackResultUrl, requiresAuth: false }
+    : undefined
+}
+
+/** Result endpoints that need the key are authenticated with the provider credential. */
+function downloadAuthHeader(route: VideoScriptRoute): Record<string, string> {
+  if (!route.apiKey || !route.authHeader) return {}
+  return { Authorization: `Bearer ${route.apiKey}` }
 }
 
 /** A loopback fixture endpoint cannot leak a credential; it may run keyless. */
@@ -887,10 +882,6 @@ function isLoopbackBaseUrl(raw: string): boolean {
   } catch {
     return false
   }
-}
-
-function authHeader(route: VideoRoute): Record<string, string> {
-  return authorizationHeader(route)
 }
 
 /**
@@ -959,7 +950,7 @@ export function toView(record: VideoTaskRecord, prompt = ''): VideoTaskView {
     modelId: rest.modelId,
     mode: rest.mode,
     prompt,
-    protocol: rest.route.protocol,
+    protocol: rest.route.scriptId ?? rest.route.protocol,
     status: rest.status,
     lastKnownStatus: rest.lastKnownStatus,
     progress: rest.progress,
@@ -979,7 +970,7 @@ export function toView(record: VideoTaskRecord, prompt = ''): VideoTaskView {
 
 function emptyResolved(record: VideoTaskRecord): VideoGenerationResult['resolved'] {
   return {
-    protocol: record.route.protocol,
+    protocol: record.route.scriptId ?? record.route.protocol,
     values: Object.fromEntries(VIDEO_PARAMETER_NAMES.map((name) => [name, undefined])),
     sources: {},
     omitted: []

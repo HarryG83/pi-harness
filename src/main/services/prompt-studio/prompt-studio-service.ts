@@ -11,6 +11,11 @@ import { homedir } from 'node:os'
 import { loadPiCodingAgent } from '../../agent/pi-sdk'
 import { loadManagedProviderKeys } from '../../pi/managed-provider-keys'
 import { AgentError, ValidationError } from '../errors'
+import { log } from '../logger'
+import {
+  uploadReferenceImages,
+  type ReferenceImageUploader
+} from '../../agent-settings/reference-image-upload'
 import { inspectRuntimeError } from '@shared/workspace/runtime-error'
 import { APP_LANGUAGE_LABELS, type AppLocale } from '@shared/constants/language'
 import { resolveModelInput } from '@shared/constants/provider-presets'
@@ -36,6 +41,8 @@ import type { PiConfigService } from '../../pi/config-service'
 const GENERATION_TIMEOUT_MS = 120_000
 const MAX_HISTORY = 12
 const MAX_FIELD = 8_000
+/** Raw model answer kept in the diagnostic log when the output is rejected. */
+const RAW_LOG_LIMIT = 2_000
 
 /**
  * Output budget. A full prompt (about 400-500 words) plus its complete
@@ -48,6 +55,8 @@ export interface PromptCompletionRequest {
   system: string
   user: string
   images: PromptStudioImage[]
+  /** Hosted URLs aligned with `images` when image hosting is enabled. */
+  imageUrls?: string[]
   /** Writer chosen in the UI; omitted means the active chat model. */
   model?: PromptStudioWriterModel
 }
@@ -62,22 +71,43 @@ export interface PromptCompletion {
 export type PromptCompleter = (request: PromptCompletionRequest) => Promise<PromptCompletion>
 
 export class PromptStudioService {
+  private readonly complete: PromptCompleter
+
   constructor(
-    private readonly config: Pick<PiConfigService, 'getActiveModel' | 'modelsPath'>,
-    private readonly complete: PromptCompleter = createModelCompleter(config)
-  ) {}
+    config: Pick<PiConfigService, 'getActiveModel' | 'modelsPath'>,
+    complete?: PromptCompleter,
+    private readonly imageHost?: ReferenceImageUploader
+  ) {
+    this.complete = complete ?? createModelCompleter(config, imageHost)
+  }
+
+  /** Hosted URLs of the attached references, or undefined when hosting is off. */
+  private async imageUrls(images: PromptStudioImage[]): Promise<string[] | undefined> {
+    if (!images.length) return undefined
+    const urls = await uploadReferenceImages(
+      this.imageHost,
+      images.map((image, index) => ({
+        base64: image.data,
+        mimeType: image.mimeType,
+        name: `reference-${index + 1}`
+      }))
+    )
+    return urls ?? undefined
+  }
 
   /** First pass: description -> one complete prompt. */
   async generate(input: PromptStudioGenerateInput): Promise<PromptStudioResult> {
     const spec = resolvePromptSpec(input.modelSlug)
     const target = targetLanguage(input.targetLanguage)
     const images = input.images ?? []
+    const imageUrls = await this.imageUrls(images)
     const promptLimit = resolvePromptStudioPromptLimit(input.maxPromptLength)
     const limitNote = promptLimit === null ? '' : `，prompt 不能超过 ${promptLimit} 个字符`
     const completion = await this.complete({
-      system: buildPromptSystem(spec, target, images.length > 0, input.maxPromptLength, input.task),
-      user: `【需求】\n${input.description.trim()}\n\n按上面的规范把画面写完整（不要压缩成摘要）${limitNote}，只输出 JSON。`,
+      system: buildPromptSystem(spec, target, images.length, input.maxPromptLength, input.task),
+      user: `【需求】\n${input.description.trim()}\n\n${referenceNote(images.length)}按上面的规范把画面写完整（不要压缩成摘要）${limitNote}，只输出 JSON。`,
       images,
+      ...(imageUrls ? { imageUrls } : {}),
       ...(input.writer ? { model: input.writer } : {})
     })
     return this.toResult(spec, completion, parsePromptOutput(completion.text))
@@ -88,12 +118,14 @@ export class PromptStudioService {
     const spec = resolvePromptSpec(input.modelSlug)
     const target = targetLanguage(input.targetLanguage)
     const images = input.images ?? []
+    const imageUrls = await this.imageUrls(images)
     const promptLimit = resolvePromptStudioPromptLimit(input.maxPromptLength)
     const limitNote = promptLimit === null ? '' : `\n\nprompt 不能超过 ${promptLimit} 个字符。`
     const completion = await this.complete({
-      system: `${buildPromptSystem(spec, target, images.length > 0, input.maxPromptLength, input.task)}${ADJUST_RULES}`,
+      system: `${buildPromptSystem(spec, target, images.length, input.maxPromptLength, input.task)}${ADJUST_RULES}`,
       user: `${buildAdjustUser(input)}${limitNote}`,
       images,
+      ...(imageUrls ? { imageUrls } : {}),
       ...(input.writer ? { model: input.writer } : {})
     })
     return this.toResult(spec, completion, parsePromptOutput(completion.text))
@@ -115,12 +147,12 @@ export class PromptStudioService {
 export function buildPromptSystem(
   spec: PromptModelSpec,
   languageLabel: string,
-  hasImages = false,
+  imageCount = 0,
   maxPromptLength = DEFAULT_PROMPT_STUDIO_PROMPT_LIMIT,
   requestedTask?: PromptStudioTask
 ): string {
   const promptLimit = resolvePromptStudioPromptLimit(maxPromptLength)
-  const task = resolvePromptTask(spec.kind, requestedTask)
+  const task = resolvePromptTask(spec.kind, requestedTask, imageCount > 0)
   return [
     '你是一名提示词工程师。用户会给你一段中文或英文的画面描述，你要按目标模型的原生语法写出一条可以直接粘贴使用的提示词。',
     '',
@@ -170,10 +202,10 @@ export function buildPromptSystem(
     '',
     buildProcedure({
       task,
-      imageCount: hasImages ? 1 : 0,
+      imageCount,
       supportedRatios: spec.aspectRatios ?? []
     }),
-    ...(hasImages ? ['', REFERENCE_IMAGE_RULES] : [])
+    ...(imageCount > 0 ? ['', REFERENCE_IMAGE_RULES] : [])
   ].join('\n')
 }
 
@@ -184,9 +216,16 @@ export function buildPromptSystem(
  */
 const REFERENCE_IMAGE_RULES = [
   '### 参考图',
-  '用户这次附了参考图（见本条消息里的图片）。按参考图里的主体外观、风格和构图来写提示词；参考图与文字要求冲突时以文字要求为准。',
+  '用户这次附了参考图（见本条消息里的图片，按顺序称为图1、图2……）。按参考图里的主体外观、风格和构图来写提示词；参考图与文字要求冲突时以文字要求为准。',
+  '用户要求基于参考图时（例如按图1反推人物三视图），必须先把参考图里真实看得见的每项特征写进提示词：发型发色、脸部特征、肤色、体型、每件服装的颜色材质款式和配饰，并说明各视图与原图一致，不得另换人物或服装。',
+  '真的看不到图时才可以说明无法读取参考图；能看到图却写「未能读取参考图」，或因此自行补定人物外观和服装，都是错误输出。确实看不清的局部，就在 note 里说明是哪一处。',
   '输出的是提示词本身，不要写成「把参考图改成…」这类编辑指令。'
 ].join('\n')
+
+function referenceNote(imageCount: number): string {
+  if (imageCount <= 0) return ''
+  return `【参考图】本次共附 ${imageCount} 张参考图，按本条消息里的顺序依次是图1${imageCount > 1 ? `、图2…图${imageCount}` : ''}，描述里提到的「图N」就是这些图片。这些图片就在本条消息里，必须按图上真实可见的内容来写；不要在输出里说看不到、读不到或无法显示参考图。只有拿不准的局部，才在 note 里说明。\n`
+}
 
 const ADJUST_RULES = [
   '',
@@ -219,27 +258,35 @@ export function buildAdjustUser(input: PromptStudioAdjustInput): string {
 
 /** Pull the JSON object out of a reply that may be fenced or padded with prose. */
 export function parsePromptOutput(text: string): PromptStudioDraft {
+  const unusable = (reason: string): never => {
+    log.prompt.warn('prompt output rejected', {
+      reason,
+      length: String(text ?? '').length,
+      raw: clip(String(text ?? ''), RAW_LOG_LIMIT)
+    })
+    throw new AgentError('The model did not return a usable prompt.')
+  }
   let source = String(text ?? '').trim()
   const fenced = source.match(/```(?:json)?\s*([\s\S]*?)```/i)
   if (fenced?.[1]) source = fenced[1].trim()
   const start = source.indexOf('{')
   const end = source.lastIndexOf('}')
-  if (start < 0 || end <= start) throw new AgentError('The model did not return a usable prompt.')
+  if (start < 0 || end <= start) unusable('no JSON object in answer')
   const candidate = source.slice(start, end + 1)
   let parsed: unknown
   try {
     parsed = parseCandidate(candidate)
   } catch {
-    throw new AgentError('The model did not return a usable prompt.')
+    unusable('JSON parse failed')
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new AgentError('The model did not return a usable prompt.')
+    unusable('answer is not a JSON object')
   }
   const record = parsed as Record<string, unknown>
   const pick = (key: string): string =>
     typeof record[key] === 'string' ? clip((record[key] as string).trim(), MAX_FIELD) : ''
   const prompt = pick('prompt')
-  if (!prompt) throw new AgentError('The model did not return a usable prompt.')
+  if (!prompt) unusable('prompt field is missing or empty')
   return {
     prompt,
     translation: pick('translation'),
@@ -366,9 +413,10 @@ export function assertImageInput(
 
 /** One-off completion on the active model, using the same plumbing as git commit messages. */
 export function createModelCompleter(
-  config: Pick<PiConfigService, 'getActiveModel' | 'modelsPath'>
+  config: Pick<PiConfigService, 'getActiveModel' | 'modelsPath'>,
+  imageHost?: ReferenceImageUploader
 ): PromptCompleter {
-  return async ({ system, user, images, model: writer }) => {
+  return async ({ system, user, images, imageUrls, model: writer }) => {
     const { providerKey, modelId } = writer ?? (await config.getActiveModel())
     if (!providerKey || !modelId) {
       throw new ValidationError('Select an active model before writing a prompt.')
@@ -393,11 +441,57 @@ export function createModelCompleter(
     // The writer model is the interface that has to read the reference images;
     // refuse early instead of failing at the provider with a raw payload error.
     assertImageInput({ providerKey, modelId, configuredInput: model.input }, images.length)
+    // The catalog may know the model accepts images while models.json still
+    // says text-only. Pi drops image blocks from any model whose input omits
+    // "image", so the request must carry the resolved modalities.
+    const requestModel =
+      images.length > 0 && !(model.input ?? []).includes('image')
+        ? {
+            ...model,
+            input: [...resolveModelInput({ providerKey, modelId, configuredInput: model.input })]
+          }
+        : model
+
+    // Direct callers of the completer still get hosted references when they
+    // pass an image host; PromptStudioService already uploaded them upstream.
+    const hostedUrls =
+      imageUrls ??
+      (images.length
+        ? ((await uploadReferenceImages(
+            imageHost,
+            images.map((image, index) => ({
+              base64: image.data,
+              mimeType: image.mimeType,
+              name: `reference-${index + 1}`
+            }))
+          )) ?? undefined)
+        : undefined)
+    const hostedByDataUrl = new Map<string, string>()
+    if (hostedUrls && hostedUrls.length === images.length) {
+      images.forEach((image, index) => {
+        const url = hostedUrls[index]
+        if (url) hostedByDataUrl.set(`data:${image.mimeType};base64,${image.data}`, url)
+      })
+    }
+
+    // The shared Main log carries one line per request, so "did the pictures
+    // actually go out?" is answerable from logs alone. Only sizes and flags are
+    // logged — never the image bytes or the prompt text.
+    const startedAt = Date.now()
+    log.prompt.info('prompt: request started', {
+      providerKey,
+      modelId,
+      withImages: images.length > 0,
+      imageCount: images.length,
+      imageBytes: images.reduce((total, image) => total + base64Bytes(image.data), 0),
+      hostedImages: hostedUrls?.length ?? 0,
+      modelInput: requestModel.input
+    })
 
     const levels = model.reasoning ? getSupportedThinkingLevels(model.thinkingLevelMap) : []
     const reasoning = levels.includes('low') ? 'low' : levels.find((level) => level !== 'off')
     const response = await services.modelRuntime.completeSimple(
-      model,
+      requestModel,
       {
         systemPrompt: system,
         messages: [
@@ -424,10 +518,25 @@ export function createModelCompleter(
         maxTokens: reasoning ? PROMPT_MAX_TOKENS.reasoning : PROMPT_MAX_TOKENS.plain,
         temperature: 0.7,
         reasoning,
-        ...(reasoning === 'low' ? { thinkingBudgets: { low: 256 } } : {})
+        ...(reasoning === 'low' ? { thinkingBudgets: { low: 256 } } : {}),
+        ...(hostedByDataUrl.size
+          ? {
+              onPayload: (payload: unknown) =>
+                replaceImageDataUrls(payload, hostedByDataUrl)
+            }
+          : {})
       }
     )
-    if (response.errorMessage) throw new AgentError(inspectRuntimeError(response.errorMessage).userMessage)
+    if (response.errorMessage) {
+      log.prompt.warn('prompt: request failed', {
+        providerKey,
+        modelId,
+        withImages: images.length > 0,
+        durationMs: Date.now() - startedAt,
+        error: inspectRuntimeError(response.errorMessage).userMessage
+      })
+      throw new AgentError(inspectRuntimeError(response.errorMessage).userMessage)
+    }
     // A cut-off answer cannot hold the whole prompt: report it instead of
     // handing back something that parses as a shorter one.
     if (response.stopReason === 'length') {
@@ -440,6 +549,37 @@ export function createModelCompleter(
       .join('')
       .trim()
     if (!text) throw new AgentError('The model returned an empty answer. Try again or switch models.')
+    log.prompt.info('prompt: request finished', {
+      providerKey,
+      modelId,
+      withImages: images.length > 0,
+      durationMs: Date.now() - startedAt,
+      textChars: text.length,
+      stopReason: response.stopReason
+    })
     return { text, providerKey, modelId }
   }
+}
+
+/** Replace image data URLs in an outgoing model payload with hosted URLs. */
+export function replaceImageDataUrls(
+  payload: unknown,
+  hostedByDataUrl: ReadonlyMap<string, string>
+): unknown {
+  if (typeof payload === 'string') return hostedByDataUrl.get(payload) ?? payload
+  if (Array.isArray(payload)) {
+    return payload.map((entry) => replaceImageDataUrls(entry, hostedByDataUrl))
+  }
+  if (!payload || typeof payload !== 'object') return payload
+  const next: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(payload as Record<string, unknown>)) {
+    next[key] = replaceImageDataUrls(value, hostedByDataUrl)
+  }
+  return next
+}
+
+/** Decoded byte size of a base64 payload, without decoding it. */
+function base64Bytes(data: string): number {
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0
+  return Math.floor((data.length * 3) / 4) - padding
 }

@@ -394,6 +394,133 @@ describe('ProviderService image models', () => {
     expect(editBody.response_format).toBeUndefined()
   })
 
+  it('sends a GPT Image edit mask with the source image', async () => {
+    const fetchMock = vi.fn(
+      async (_input: string | URL | Request, _init?: RequestInit) =>
+        new Response(JSON.stringify({ data: [{ b64_json: 'iVBORw==' }] }))
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    await imageService([], 'https://api.openai.com/v1').invokeImageModel({
+      providerKey: 'stepfun',
+      modelId: 'gpt-image-2-2026-04-21',
+      prompt: 'Replace the lamp',
+      size: '1024x1024',
+      quality: 'high',
+      sourceImage: { mimeType: 'image/png', base64: 'iVBORw==', fileName: 'room.png' },
+      maskImage: { mimeType: 'image/png', base64: 'iVBORw0=' }
+    })
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      'https://api.openai.com/v1/images/edits'
+    )
+    const fields = fetchMock.mock.calls[0]?.[1]?.body as FormData
+    expect(fields).toBeInstanceOf(FormData)
+    expect(fields.get('model')).toBe('gpt-image-2-2026-04-21')
+    expect(fields.get('prompt')).toBe('Replace the lamp')
+    expect(fields.get('size')).toBe('1024x1024')
+    expect(fields.get('quality')).toBe('high')
+    expect(fields.get('image')).toBeInstanceOf(Blob)
+    const mask = fields.get('mask') as File
+    expect(mask).toBeInstanceOf(Blob)
+    expect(mask.type).toBe('image/png')
+    expect(mask.name).toBe('mask.png')
+    expect(fields.has('response_format')).toBe(false)
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>
+    expect(headers['Content-Type']).toBeUndefined()
+  })
+
+  it('rejects edit masks without a source image or for models without mask support', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}'))
+    vi.stubGlobal('fetch', fetchMock)
+    const mask = { mimeType: 'image/png' as const, base64: 'iVBORw0=' }
+    await expect(
+      imageService([], 'https://api.openai.com/v1').invokeImageModel({
+        providerKey: 'stepfun',
+        modelId: 'gpt-image-2-2026-04-21',
+        prompt: 'Replace the lamp',
+        maskImage: mask
+      })
+    ).rejects.toThrow('Invalid image model request')
+    await expect(
+      imageService().invokeImageModel({
+        providerKey: 'stepfun',
+        modelId: 'step-image-edit-2',
+        prompt: 'Replace the lamp',
+        sourceImage: { mimeType: 'image/png', base64: 'iVBORw==', fileName: 'room.png' },
+        maskImage: mask
+      })
+    ).rejects.toThrow('This image model does not support edit masks')
+    await expect(
+      imageService([], 'https://api.openai.com/v1').invokeImageModel({
+        providerKey: 'stepfun',
+        modelId: 'gpt-image-2-2026-04-21',
+        prompt: 'Replace the lamp',
+        sourceImage: { mimeType: 'image/png', base64: 'iVBORw==', fileName: 'room.png' },
+        maskImage: { mimeType: 'image/jpeg', base64: 'iVBORw0=' }
+      })
+    ).rejects.toThrow('Invalid image model request')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('uploads the reference and sends its hosted URL when image hosting is enabled', async () => {
+    const fetchMock = vi.fn(
+      async (_input: string | URL | Request, _init?: RequestInit) =>
+        new Response(JSON.stringify({ data: [{ b64_json: 'iVBORw==' }] }), { status: 200 })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const imageHost = {
+      settings: vi.fn(async () => ({ enabled: true })),
+      upload: vi.fn(async () => ({
+        url: 'https://cdn.test/reference.png',
+        key: 'reference.png',
+        bytes: 3
+      }))
+    }
+    const service = imageService([], 'https://relay.test/v1')
+    service.useImageHost(imageHost as never)
+
+    await service.invokeImageModel({
+      providerKey: 'stepfun',
+      modelId: 'flux-1.1',
+      prompt: 'add clouds',
+      sourceImage: { mimeType: 'image/png', base64: 'iVBORw==', fileName: 'source.png' }
+    })
+
+    expect(imageHost.upload).toHaveBeenCalledWith({
+      base64: 'iVBORw==',
+      mimeType: 'image/png',
+      name: 'source'
+    })
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).images).toEqual([
+      { image_url: 'https://cdn.test/reference.png' }
+    ])
+  })
+
+  it('keeps the data URL when image hosting is disabled', async () => {
+    const fetchMock = vi.fn(
+      async (_input: string | URL | Request, _init?: RequestInit) =>
+        new Response(JSON.stringify({ data: [{ b64_json: 'iVBORw==' }] }), { status: 200 })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const imageHost = {
+      settings: vi.fn(async () => ({ enabled: false })),
+      upload: vi.fn()
+    }
+    const service = imageService([], 'https://relay.test/v1')
+    service.useImageHost(imageHost as never)
+
+    await service.invokeImageModel({
+      providerKey: 'stepfun',
+      modelId: 'flux-1.1',
+      prompt: 'add clouds',
+      sourceImage: { mimeType: 'image/png', base64: 'iVBORw==', fileName: 'source.png' }
+    })
+
+    expect(imageHost.upload).not.toHaveBeenCalled()
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body)).images).toEqual([
+      { image_url: 'data:image/png;base64,iVBORw==' }
+    ])
+  })
+
   it('sends relay image edits as JSON with the reference as a data URL', async () => {
     const fetchMock = vi.fn(
       async (_input: string | URL | Request, _init?: RequestInit) =>
