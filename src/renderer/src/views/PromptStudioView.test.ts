@@ -81,6 +81,56 @@ describe('PromptStudioView copy', () => {
     wrapper.unmount()
   })
 
+  it('fills the description box with the fixed template and locks it for the character sheet task', async () => {
+    setActivePinia(createPinia())
+    const studio = usePromptStudio()
+    const wrapper = mount(PromptStudioView, { global: { plugins: [i18n] } })
+    await flushPromises()
+
+    const box = () => wrapper.get('[data-testid="prompt-studio-description"]')
+    studio.description = '我之前写的描述'
+    await flushPromises()
+    expect((box().element as HTMLTextAreaElement).value).toBe('我之前写的描述')
+    expect(box().attributes('disabled')).toBeUndefined()
+
+    studio.task = 'character-sheet'
+    await flushPromises()
+    expect((box().element as HTMLTextAreaElement).value).toContain('角色三视图设定参考图')
+    expect((box().element as HTMLTextAreaElement).value).toContain('负面要求')
+    expect(box().attributes('disabled')).toBeDefined()
+
+    // Leaving the task gives the user's own draft back and unlocks the box.
+    studio.task = 'edit'
+    await flushPromises()
+    expect((box().element as HTMLTextAreaElement).value).toBe('我之前写的描述')
+    expect(box().attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('splits the description into a read-only layout and an editable text part for the text sheet task', async () => {
+    setActivePinia(createPinia())
+    const studio = usePromptStudio()
+    const wrapper = mount(PromptStudioView, { global: { plugins: [i18n] } })
+    await flushPromises()
+
+    studio.task = 'character-sheet-text'
+    await flushPromises()
+    const template = wrapper.get('[data-testid="prompt-studio-description-template"]')
+    const text = wrapper.get('[data-testid="prompt-studio-description-text"]')
+    expect((template.element as HTMLTextAreaElement).value).toContain('角色设定文本作为唯一设定依据')
+    expect((template.element as HTMLTextAreaElement).value).toContain('负面要求')
+    expect(template.attributes('disabled')).toBeDefined()
+    expect(text.attributes('disabled')).toBeUndefined()
+
+    // The user's own text is what the request carries, under the fixed layout.
+    await text.setValue('银色长发，红瞳，黑色长风衣')
+    await flushPromises()
+    expect(studio.resolvedDescription).toContain('角色设定文本作为唯一设定依据')
+    expect(studio.resolvedDescription).toContain('银色长发，红瞳，黑色长风衣')
+    expect(wrapper.find('[data-testid="prompt-studio-description"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('still reports success when the shell call is what carried the text', async () => {
     copyText.mockRejectedValueOnce(new Error('ipc down'))
     const wrapper = await mountView()

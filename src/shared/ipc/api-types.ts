@@ -6,11 +6,7 @@ import type {
   GiftOccasion
 } from '../workspace/celebration-gift'
 import type { ImageQuality } from '../models/image-model'
-import type {
-  VideoGenerationRequest,
-  VideoGenerationResult,
-  VideoTaskView
-} from '../video/types'
+import type { VideoGenerationRequest, VideoGenerationResult, VideoTaskView } from '../video/types'
 import type {
   MarketInstalled,
   MarketInstallResult,
@@ -819,6 +815,10 @@ export interface AppSettings {
   composerFireEnabled: boolean
   desktopPet: DesktopPetSettings
   navOrder: NavItemId[]
+  /** Navigation items the user hid from the sidebar rail and More menu. */
+  navHidden: NavItemId[]
+  /** Navigation items filed under the sidebar More menu instead of the rail. */
+  navOverflow: NavItemId[]
   /** Media generation output locations; Pi-Harness-only (never written to Pi config). */
   media?: MediaSettings
 }
@@ -1172,7 +1172,9 @@ export interface PiSwitchAPI {
     invokeImage(input: ImageModelRequest & { requestId?: string }): Promise<ImageModelResult>
     cancelImage(requestId: string): Promise<void>
     /** Writes a generated image to the session media folder or a project folder. */
-    saveImage(input: import('../media/output').ImageSaveRequest): Promise<import('../media/output').SavedMediaFile>
+    saveImage(
+      input: import('../media/output').ImageSaveRequest
+    ): Promise<import('../media/output').SavedMediaFile>
   }
   media: {
     /**
@@ -1193,9 +1195,7 @@ export interface PiSwitchAPI {
     restoreScript(id: string): Promise<import('../media-scripts').MediaScriptDirectory>
   }
   video: {
-    generate(
-      input: VideoGenerationRequest & { requestId?: string }
-    ): Promise<VideoGenerationResult>
+    generate(input: VideoGenerationRequest & { requestId?: string }): Promise<VideoGenerationResult>
     query(operationId: string): Promise<VideoGenerationResult>
     list(limit?: number): Promise<VideoTaskView[]>
     cancel(requestId: string): Promise<void>

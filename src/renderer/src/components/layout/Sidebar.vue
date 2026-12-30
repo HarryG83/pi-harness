@@ -23,8 +23,10 @@ import {
   DropdownMenuItem
 } from 'reka-ui'
 import {
+  normalizeNavHidden,
   normalizeNavOrder,
-  OVERFLOW_NAV_ITEM_IDS,
+  normalizeNavOverflow,
+  PINNED_NAV_ITEM_IDS,
   type NavItemId
 } from '@shared/constants/navigation'
 import NavigationTooltip from './NavigationTooltip.vue'
@@ -106,16 +108,22 @@ const catalog = computed(
 )
 
 const moreOpen = ref(false)
-const visibleItems = computed(() => [
-  catalog.value.workspace,
-  catalog.value.prompt,
-  catalog.value.media,
-  catalog.value.canvas,
-  catalog.value.models
-])
+const navOrder = computed(() => normalizeNavOrder(settings.settings?.navOrder))
+const hiddenNavIds = computed(() => new Set(normalizeNavHidden(settings.settings?.navHidden)))
+const overflowNavIds = computed(() => new Set(normalizeNavOverflow(settings.settings?.navOverflow)))
+const visibleItems = computed(() =>
+  navOrder.value
+    .filter(
+      (id) =>
+        !PINNED_NAV_ITEM_IDS.includes(id) &&
+        !overflowNavIds.value.has(id) &&
+        !hiddenNavIds.value.has(id)
+    )
+    .map((id) => catalog.value[id])
+)
 const overflowItems = computed(() =>
-  normalizeNavOrder(settings.settings?.navOrder)
-    .filter((id) => OVERFLOW_NAV_ITEM_IDS.includes(id))
+  navOrder.value
+    .filter((id) => overflowNavIds.value.has(id) && !hiddenNavIds.value.has(id))
     .map((id) => catalog.value[id])
 )
 const hiddenActive = computed(() => overflowItems.value.some((item) => isActive(item.to)))
@@ -155,7 +163,7 @@ function isActive(path: string): boolean {
           />
         </RouterLink>
       </NavigationTooltip>
-      <DropdownMenuRoot v-model:open="moreOpen" :modal="false">
+      <DropdownMenuRoot v-if="overflowItems.length > 0" v-model:open="moreOpen" :modal="false">
         <DropdownMenuTrigger
           type="button"
           data-testid="navigation-more"

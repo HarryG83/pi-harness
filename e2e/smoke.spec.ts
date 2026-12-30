@@ -1289,26 +1289,45 @@ test.describe('Pi-Harness smoke', () => {
     }
   })
 
-  test('reorders the more menu from settings', async ({ page }) => {
+  test('reorders and hides every menu from settings', async ({ page }) => {
     await expect(page.getByText('Pi-Harness').first()).toBeVisible({ timeout: 30_000 })
     await page.locator('a[href="#/settings"]').click()
     await expect(page.locator('h1').filter({ hasText: /通用|General/ })).toBeVisible()
     await page.getByTestId('settings-section-nav').click()
 
+    const rail = page.getByTestId('app-navigation-rail')
     const items = page.getByTestId('nav-order-item')
-    await expect(items).toHaveCount(3)
-    await expect(items.first()).toHaveAttribute('data-nav-id', 'git')
-    await items.first().focus()
-    await items.first().press('ArrowDown')
-    await expect(items.first()).toHaveAttribute('data-nav-id', 'ai-sessions')
-    await expect(page.getByTestId('app-navigation-rail').locator('nav a').first()).toHaveAttribute(
-      'href',
-      '#/workspace'
-    )
+    await expect(items).toHaveCount(8)
+    await expect(items.first()).toHaveAttribute('data-nav-id', 'workspace')
+    const row = (id: string) => page.locator(`[data-testid="nav-order-item"][data-nav-id="${id}"]`)
+    const promptRow = row('prompt')
+    await promptRow.focus()
+    await promptRow.press('ArrowUp')
+    await promptRow.press('ArrowUp')
+    await promptRow.press('ArrowUp')
+    await expect(items.first()).toHaveAttribute('data-nav-id', 'prompt')
+    await expect(rail.locator('nav a').first()).toHaveAttribute('href', '#/prompt')
+
+    await row('workspace').getByTestId('nav-visibility-toggle').click()
+    await expect(rail.locator('nav a[href="#/workspace"]')).toHaveCount(0)
+    await row('git').getByTestId('nav-visibility-toggle').click()
+
+    const overflowToggle = row('models').getByTestId('nav-overflow-toggle')
+    await expect(overflowToggle).toHaveText('')
+    await overflowToggle.click()
+    await expect(rail.locator('nav a[href="#/models"]')).toHaveCount(0)
     await page.getByTestId('navigation-more').click()
     const links = page.getByTestId('navigation-more-menu').locator('a')
+    await expect(links).toHaveCount(3)
     await expect(links.first()).toHaveAttribute('href', '#/ai-sessions')
-    await expect(links.nth(1)).toHaveAttribute('href', '#/git')
+    await expect(page.getByTestId('navigation-more-menu').locator('a[href="#/models"]')).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await overflowToggle.click()
+    await expect(rail.locator('nav a[href="#/models"]')).toHaveCount(1)
+
+    await page.getByTestId('nav-order-reset').click()
+    await expect(rail.locator('nav a').first()).toHaveAttribute('href', '#/workspace')
+    await expect(rail.locator('nav a')).toHaveCount(5)
   })
 
   test('cleans backups according to the retention count after confirmation', async ({ page }) => {

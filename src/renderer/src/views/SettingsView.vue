@@ -10,6 +10,7 @@ import MascotSettingsSection from '@renderer/components/settings/MascotSettingsS
 import DesktopPetSettingsSection from '@renderer/components/settings/DesktopPetSettingsSection.vue'
 import WorkspaceSettingsSection from '@renderer/components/settings/WorkspaceSettingsSection.vue'
 import SessionCleanupSection from '@renderer/components/settings/SessionCleanupSection.vue'
+import ArchivedSessionsSection from '@renderer/components/settings/ArchivedSessionsSection.vue'
 import PathsSettingsSection from '@renderer/components/settings/PathsSettingsSection.vue'
 import BackupSettingsSection from '@renderer/components/settings/BackupSettingsSection.vue'
 import DeveloperSettingsSection from '@renderer/components/settings/DeveloperSettingsSection.vue'
@@ -36,6 +37,7 @@ const SETTINGS_SECTIONS_ALL = [
   'market',
   'workspace',
   'session-cleanup',
+  'archived-sessions',
   'paths',
   'backup',
   'about',
@@ -80,6 +82,8 @@ const sectionTitle = computed(() => {
       return t('settings.workspace')
     case 'session-cleanup':
       return t('settings.sessionCleanup.title')
+    case 'archived-sessions':
+      return t('settings.archivedSessions.title')
     case 'paths':
       return t('settings.manualPaths')
     case 'backup':
@@ -111,6 +115,8 @@ const sectionSubtitle = computed(() => {
       return t('settings.sectionWorkspaceHint')
     case 'session-cleanup':
       return t('settings.sectionSessionCleanupHint')
+    case 'archived-sessions':
+      return t('settings.sectionArchivedSessionsHint')
     case 'paths':
       return t('settings.sectionPathsHint')
     case 'backup':
@@ -179,6 +185,7 @@ onMounted(() => {
           <MarketSettingsSection v-else-if="section === 'market'" />
           <WorkspaceSettingsSection v-else-if="section === 'workspace'" />
           <SessionCleanupSection v-else-if="section === 'session-cleanup'" />
+          <ArchivedSessionsSection v-else-if="section === 'archived-sessions'" />
           <PathsSettingsSection v-else-if="section === 'paths'" />
           <BackupSettingsSection v-else-if="section === 'backup'" />
           <AboutSettingsSection v-else-if="section === 'about'" />

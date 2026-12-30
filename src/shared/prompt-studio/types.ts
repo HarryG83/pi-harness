@@ -42,12 +42,23 @@ export type PromptSpecKind = (typeof PROMPT_SPEC_KINDS)[number]
  * - `text-to-image` — describe a finished frame from a brief.
  * - `edit` — one editing instruction anchored on the supplied images.
  * - `from-reference` — build a new frame around the supplied images.
+ * - `character-sheet` — a production character turnaround sheet: top band for
+ *   face close-ups, bottom band for a headless full-body front / side / back
+ *   turnaround, with the reference images as the only source of the design.
+ * - `character-sheet-text` — the same sheet, but the user's own text is the
+ *   only source of the design; no reference images are required.
  *
  * The default is per spec kind: `image` and `any` start at `text-to-image`,
  * `video` starts at `from-reference`. `edit` therefore needs two or more
  * reference images to be useful.
  */
-export const PROMPT_STUDIO_TASKS = ['text-to-image', 'edit', 'from-reference'] as const
+export const PROMPT_STUDIO_TASKS = [
+  'text-to-image',
+  'edit',
+  'from-reference',
+  'character-sheet',
+  'character-sheet-text'
+] as const
 
 export type PromptStudioTask = (typeof PROMPT_STUDIO_TASKS)[number]
 

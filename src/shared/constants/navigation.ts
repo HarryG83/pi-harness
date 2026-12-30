@@ -16,6 +16,14 @@ export const DEFAULT_NAV_ORDER: NavItemId[] = [...NAV_ITEM_IDS]
 
 export const OVERFLOW_NAV_ITEM_IDS: readonly NavItemId[] = ['git', 'ai-sessions', 'skills']
 
+/** Items filed under the More menu when the user has not customized it yet. */
+export const DEFAULT_NAV_OVERFLOW: NavItemId[] = [...OVERFLOW_NAV_ITEM_IDS]
+
+/** Settings stays pinned so it can always be reached to unhide the others. */
+export const PINNED_NAV_ITEM_IDS: readonly NavItemId[] = ['settings']
+
+export const DEFAULT_NAV_HIDDEN: NavItemId[] = []
+
 const NAV_ITEM_ID_SET = new Set<string>(NAV_ITEM_IDS)
 
 /** Renamed ids that may still exist in an already saved order. */
@@ -49,6 +57,27 @@ export function normalizeNavOrder(value: unknown): NavItemId[] {
     else next.push(id)
   }
   return next
+}
+
+export function normalizeNavHidden(value: unknown): NavItemId[] {
+  const hidden = new Set<NavItemId>()
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const item = normalizeNavItemId(entry)
+      if (item && !PINNED_NAV_ITEM_IDS.includes(item)) hidden.add(item)
+    }
+  }
+  return NAV_ITEM_IDS.filter((id) => hidden.has(id))
+}
+
+export function normalizeNavOverflow(value: unknown): NavItemId[] {
+  if (!Array.isArray(value)) return [...DEFAULT_NAV_OVERFLOW]
+  const overflow = new Set<NavItemId>()
+  for (const entry of value) {
+    const item = normalizeNavItemId(entry)
+    if (item && !PINNED_NAV_ITEM_IDS.includes(item)) overflow.add(item)
+  }
+  return NAV_ITEM_IDS.filter((id) => overflow.has(id))
 }
 
 export function moveNavItem(order: readonly NavItemId[], from: number, to: number): NavItemId[] {

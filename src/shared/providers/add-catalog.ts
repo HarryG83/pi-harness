@@ -147,6 +147,9 @@ const GROUP_ORDER: Record<AddCatalogGroup, readonly string[]> = {
 
 function sortPresets(group: AddCatalogGroup, presets: readonly ProviderPreset[]): ProviderPreset[] {
   const order = GROUP_ORDER[group]
+  // infinite-canvas keeps its recommended channels in upstream order; that
+  // order is the list's own priority, so it must win over the group ordering.
+  if (group === 'infinite-canvas') return [...presets]
   return [...presets].sort((left, right) => {
     const leftIndex = order.indexOf(left.id)
     const rightIndex = order.indexOf(right.id)

@@ -13,6 +13,7 @@ import {
 } from '@shared/prompt-studio/limits'
 import { resolveAppLocale } from '@shared/constants/language'
 import { promptStyleLabel } from '@renderer/i18n/prompt-studio-styles'
+import { promptTaskHasTextPart, promptTaskLocksDescription, promptTaskPreset } from '@shared/prompt-studio/task-presets'
 import { MAX_PROMPT_STUDIO_IMAGES, type PromptStudioDraft } from '@shared/prompt-studio/types'
 import { PROMPT_IMAGE_ACCEPT, promptImageUrl } from '@renderer/features/prompt-studio/image-files'
 import { usePromptStudio } from '@renderer/features/prompt-studio/store'
@@ -120,7 +121,9 @@ const taskOptions = computed(() => [
   },
   { value: 'text-to-image', label: t('promptStudio.tasks.text-to-image') },
   { value: 'edit', label: t('promptStudio.tasks.edit') },
-  { value: 'from-reference', label: t('promptStudio.tasks.from-reference') }
+  { value: 'from-reference', label: t('promptStudio.tasks.from-reference') },
+  { value: 'character-sheet', label: t('promptStudio.tasks.character-sheet') },
+  { value: 'character-sheet-text', label: t('promptStudio.tasks.character-sheet-text') }
 ])
 
 /** The style hint is localized; the spec's own wording is the fallback. */
@@ -139,7 +142,16 @@ const writerOptions = computed(() =>
   }))
 )
 
-const canGenerate = computed(() => studio.description.trim() !== '' && !studio.running)
+const canGenerate = computed(() => studio.resolvedDescription.trim() !== '' && !studio.running)
+
+/**
+ * A task with a fixed request text (the character turnaround sheets) fills the
+ * description box with it and keeps the box read-only. The text variant shows
+ * the fixed layout above an editable box for the user's own character text.
+ */
+const descriptionLocked = computed(() => promptTaskLocksDescription(studio.task))
+const descriptionHasTextPart = computed(() => promptTaskHasTextPart(studio.task))
+const descriptionPreset = computed(() => promptTaskPreset(studio.task))
 const canAdjust = computed(
   () => !!studio.result && studio.instruction.trim() !== '' && !studio.running
 )
@@ -318,13 +330,35 @@ onBeforeUnmount(() => {
               />
             </div>
 
-            <div class="prompt-studio__description">
+            <div
+              v-if="descriptionHasTextPart"
+              class="prompt-studio__description prompt-studio__description--split"
+            >
+              <Textarea
+                :model-value="descriptionPreset"
+                :rows="5"
+                :aria-label="t('promptStudio.descriptionTemplate')"
+                disabled
+                data-testid="prompt-studio-description-template"
+              />
+              <Textarea
+                v-model="studio.descriptionText"
+                :rows="4"
+                :maxlength="4000"
+                :placeholder="t('promptStudio.descriptionTextPlaceholder')"
+                :aria-label="t('promptStudio.descriptionTextPlaceholder')"
+                data-testid="prompt-studio-description-text"
+                @keydown="onComposeKey"
+              />
+            </div>
+            <div v-else class="prompt-studio__description">
               <Textarea
                 v-model="studio.description"
                 :rows="9"
                 :maxlength="4000"
                 :placeholder="t('promptStudio.descriptionPlaceholder')"
                 :aria-label="t('promptStudio.descriptionPlaceholder')"
+                :disabled="descriptionLocked"
                 data-testid="prompt-studio-description"
                 @keydown="onComposeKey"
               />
@@ -383,7 +417,7 @@ onBeforeUnmount(() => {
                 size="sm"
                 :disabled="
                   studio.running ||
-                  (!studio.description && studio.images.length === 0 && !studio.result)
+                  (!studio.resolvedDescription && studio.images.length === 0 && !studio.result)
                 "
                 data-testid="prompt-studio-clear"
                 @click="studio.reset()"
@@ -613,6 +647,22 @@ onBeforeUnmount(() => {
 .prompt-studio__description :deep(textarea) {
   flex: 1 1 auto;
   min-height: 120px;
+  resize: none;
+}
+/* Fixed layout above the user's own text: the two boxes split the height evenly. */
+.prompt-studio__description--split {
+  flex-direction: column;
+  gap: 8px;
+}
+.prompt-studio__description--split :deep(*) {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+.prompt-studio__description--split :deep(textarea) {
+  flex: 1 1 0;
+  height: 100%;
+  min-height: 0;
   resize: none;
 }
 .prompt-studio__images {

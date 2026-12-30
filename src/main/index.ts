@@ -34,6 +34,7 @@ import {
   harnessPolicyPath,
   customSkinsDir,
   freeCanvasDataDir,
+  freeCanvasDirectorDir,
   logFilePath
 } from './services/app-paths'
 import { JsonStore } from './services/storage'
@@ -89,7 +90,11 @@ import type { AppSettings } from '@shared/ipc/api-types'
 import { APP_ID, APP_NAME } from '@shared/constants/index'
 import { isChineseLocale, resolveAppLocale } from '@shared/constants/language'
 import { DEFAULT_MASCOT_STYLE } from '@shared/constants/mascot'
-import { DEFAULT_NAV_ORDER } from '@shared/constants/navigation'
+import {
+  DEFAULT_NAV_HIDDEN,
+  DEFAULT_NAV_ORDER,
+  DEFAULT_NAV_OVERFLOW
+} from '@shared/constants/navigation'
 import { normalizeAppTheme, themeAppearance } from '@shared/constants/theme'
 import { DEFAULT_MACOS27_BACKGROUND } from '@shared/constants/macos27-background'
 import { defaultDesktopPetSettings } from '@shared/pet/desktop'
@@ -191,6 +196,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   composerFireEnabled: false,
   desktopPet: defaultDesktopPetSettings(),
   navOrder: [...DEFAULT_NAV_ORDER],
+  navHidden: [...DEFAULT_NAV_HIDDEN],
+  navOverflow: [...DEFAULT_NAV_OVERFLOW],
   media: { videoFolder: '', imageFolder: '', defaultImageModel: '', defaultVideoModel: '' }
 }
 
@@ -403,9 +410,7 @@ async function bootstrap(): Promise<void> {
   await models
     .fillPresetReasoning()
     .catch(() => log.config.warn('Could not fill model thinking levels'))
-  await models
-    .fillCatalogVision()
-    .catch(() => log.config.warn('Could not fill model image input'))
+  await models.fillCatalogVision().catch(() => log.config.warn('Could not fill model image input'))
   const freeModels = new FreeModelService(path.join(userData(), 'free-models'), (snapshot) => {
     if (mainWindow && !mainWindow.isDestroyed())
       mainWindow.webContents.send(IPC_EVENT.freeModelsChanged, snapshot)
@@ -933,7 +938,8 @@ async function bootstrap(): Promise<void> {
     freeCanvas: new FreeCanvasService({
       dataDirectory: freeCanvasDataDir(),
       getWindow: () => mainWindow,
-      providers: { providers, models, video }
+      providers: { providers, models, video },
+      directorAssetsDirectory: freeCanvasDirectorDir()
     }),
     universal,
     universalHandoff,

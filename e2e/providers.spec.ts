@@ -1589,8 +1589,8 @@ test('lists the infinite-canvas recommended providers as their own category with
   await expect(catalog.getByText('infinite-canvas').first()).toBeVisible()
   const recommended = [
     'kunrouai',
-    'modelgo',
     'apimart',
+    'modelgo',
     'atlascloud',
     'metaso',
     '88api',

@@ -7,12 +7,16 @@ describe('toIpcSettingsPatch', () => {
   it('clones reactive navOrder so Electron IPC can structuredClone it', () => {
     const patch = reactive({
       theme: 'dark' as const,
-      navOrder: ['settings' as const, ...DEFAULT_NAV_ORDER.filter((id) => id !== 'settings')]
+      navOrder: ['settings' as const, ...DEFAULT_NAV_ORDER.filter((id) => id !== 'settings')],
+      navHidden: ['git' as const],
+      navOverflow: ['models' as const]
     })
     expect(() => structuredClone(patch)).toThrow()
     const cloned = toIpcSettingsPatch(patch)
     expect(() => structuredClone(cloned)).not.toThrow()
     expect(cloned.navOrder?.[0]).toBe('settings')
     expect(cloned.navOrder).toHaveLength(DEFAULT_NAV_ORDER.length)
+    expect(cloned.navHidden).toEqual(['git'])
+    expect(cloned.navOverflow).toEqual(['models'])
   })
 })

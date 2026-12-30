@@ -207,6 +207,42 @@ describe('PromptStudioService', () => {
     expect(calls[2]!.system).toContain('工序：先定画面')
   })
 
+  it('writes the character-sheet procedure with its layout rules', async () => {
+    const { fn, calls } = completerOf([JSON.stringify(draft)])
+    const service = new PromptStudioService({ ...config, modelsPath: () => '' } as never, fn)
+    const images = [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' as const }]
+
+    await service.generate({
+      modelSlug: 'flux',
+      description: '把参考图做成角色三视图',
+      targetLanguage: 'zh-CN',
+      images,
+      task: 'character-sheet'
+    })
+    expect(calls[0]!.system).toContain('工序：角色三视图设定稿')
+    expect(calls[0]!.system).toContain('上侧区域：角色的正面和侧面面部特写')
+    expect(calls[0]!.system).toContain('下侧区域：角色无头全身三视图')
+    expect(calls[0]!.system).toContain('不要更改角色设定')
+    // The sheet layout always takes a landscape ratio, not one from the reference.
+    expect(calls[0]!.system).not.toContain('跟随提供画布的那张参考图的比例')
+  })
+
+  it('writes the character-sheet-text procedure from the user text without images', async () => {
+    const { fn, calls } = completerOf([JSON.stringify(draft)])
+    const service = new PromptStudioService({ ...config, modelsPath: () => '' } as never, fn)
+
+    await service.generate({
+      modelSlug: 'flux',
+      description: '根据下面的角色设定文本作为唯一设定依据，生成一张专业级角色三视图设定参考图。\n\n【用户输入】\n银色长发，红瞳，黑色长风衣',
+      targetLanguage: 'zh-CN',
+      task: 'character-sheet-text'
+    })
+    expect(calls[0]!.system).toContain('工序：角色三视图设定稿（用户输入文本是唯一设定依据）')
+    expect(calls[0]!.system).toContain('按这段文本写')
+    expect(calls[0]!.system).toContain('不要更改角色设定')
+    expect(calls[0]!.user).toContain('银色长发，红瞳，黑色长风衣')
+  })
+
   it('keeps an explicit task choice over the image default', async () => {
     const { fn, calls } = completerOf([JSON.stringify(draft)])
     const service = new PromptStudioService({ ...config, modelsPath: () => '' } as never, fn)

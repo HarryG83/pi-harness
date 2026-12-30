@@ -17,10 +17,14 @@
 import {
   createServer,
   request as forwardRequest,
+  type ClientRequest,
   type IncomingMessage,
+  type OutgoingHttpHeaders,
   type Server,
   type ServerResponse
 } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import type { Duplex } from 'node:stream'
 import type { ProviderService } from '../services/provider-service'
 import type { ModelService } from '../services/model-service'
@@ -35,10 +39,69 @@ import type { ModelDefinition, ProviderProfile } from '@shared/types/domain'
 import type { FreeCanvasChannel, FreeCanvasGroup } from '@shared/free-canvas/schema'
 import { AppError, NotFoundError, ValidationError } from '../services/errors'
 import { log, redactSecretText } from '../services/logger'
+import {
+  CANVAS_BUNDLE_PATH,
+  DIRECTOR_CLIENT_PATH,
+  directorNodeClientSource,
+  patchCanvasBundle
+} from './canvas-bundle-patch'
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024
+/** The workbench accepts storage writes up to 30 MB; never cap them lower than that. */
+const MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024
+/**
+ * Responses whose body is forwarded without being buffered. Once a response
+ * starts streaming, a working connection can stay open for a long time (asset
+ * downloads, keep-alive); timers are armed only until the response starts.
+ */
+const FORWARD_HEADERS_TIMEOUT_MS = 15_000
+const FORWARD_IDLE_TIMEOUT_MS = 30_000
+/**
+ * Opens a loopback connection to the bundled workbench for one proxied
+ * request. Node's default agent tears down sockets that stay quiet for a few
+ * seconds, which after a period of inactivity turns the workbench's next
+ * storage read or save into a failed request. A fresh socket per request keeps
+ * the proxy transparent.
+ */
+function openUpstreamRequest(
+  options: {
+    hostname: string
+    port: string
+    path: string
+    method?: string
+    headers: Record<string, string | string[] | undefined>
+  },
+  onResponse?: (response: IncomingMessage) => void
+): ClientRequest {
+  return forwardRequest(
+    {
+      protocol: 'http:',
+      hostname: options.hostname,
+      port: options.port,
+      path: options.path,
+      method: options.method,
+      headers: options.headers,
+      agent: false
+    },
+    onResponse
+  )
+}
+
 /** Shown to the workbench so its own "key saved" checks pass; never used upstream. */
 const PLACEHOLDER_KEY = 'managed-by-pi-harness'
+const DIRECTOR_PATH_PREFIX = '/director/'
+const DIRECTOR_CONTENT_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.glb': 'model/gltf-binary',
+  '.txt': 'text/plain; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml'
+}
 
 export interface FreeCanvasProxyDeps {
   providers: Pick<ProviderService, 'list' | 'get' | 'invokeImageModel'>
@@ -110,13 +173,13 @@ export function buildFreeCanvasCatalog(
   return { channels }
 }
 
-function readBody(request: IncomingMessage): Promise<Buffer> {
+function readBody(request: IncomingMessage, limit = MAX_BODY_BYTES): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let size = 0
     request.on('data', (chunk: Buffer) => {
       size += chunk.byteLength
-      if (size > MAX_BODY_BYTES) {
+      if (size > limit) {
         request.destroy()
         reject(new Error('Request body is too large'))
         return
@@ -237,6 +300,7 @@ export class FreeCanvasProxy {
   private url: string | null = null
   private starting: Promise<string> | null = null
   private readonly tunnels = new Set<Duplex>()
+  private patchAnchorWarned = false
   /** Workbench task ids are Pi-Harness video operation ids, so no extra map is needed. */
   private readonly pendingJobs = new Map<string, Promise<void>>()
   /** Canvas-local channel video tasks handled by the bundled workbench server. */
@@ -244,7 +308,8 @@ export class FreeCanvasProxy {
 
   constructor(
     private readonly deps: FreeCanvasProxyDeps,
-    private readonly upstreamUrl: () => string
+    private readonly upstreamUrl: () => string,
+    private readonly directorAssetsDirectory?: string
   ) {}
 
   async start(port: number): Promise<string> {
@@ -306,8 +371,7 @@ export class FreeCanvasProxy {
     const headers = forwardHeaders(request, target, target.host)
     headers.connection = 'Upgrade'
     headers.upgrade = request.headers.upgrade ?? 'websocket'
-    const upstream = forwardRequest({
-      protocol: 'http:',
+    const upstream = openUpstreamRequest({
       hostname: target.hostname,
       port: target.port,
       path: `${target.pathname}${target.search}`,
@@ -405,6 +469,24 @@ export class FreeCanvasProxy {
       }
       return this.submitTask(parsed, response)
     }
+    if (path === DIRECTOR_CLIENT_PATH && method === 'GET') {
+      const script = directorNodeClientSource()
+      response.writeHead(200, {
+        'Content-Type': 'text/javascript; charset=utf-8',
+        'Content-Length': String(Buffer.byteLength(script)),
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff'
+      })
+      response.end(script)
+      return
+    }
+    if (path === CANVAS_BUNDLE_PATH && method === 'GET') {
+      return this.forwardPatchedCanvasBundle(request, response)
+    }
+    if (path === '/director' || path.startsWith(DIRECTOR_PATH_PREFIX)) {
+      if (method !== 'GET' && method !== 'HEAD') return sendEmpty(response, 405)
+      return this.serveDirectorAsset(path, response, method === 'HEAD')
+    }
     if (path.startsWith('/api/models/task/')) {
       const rest = path.slice('/api/models/task/'.length)
       const [rawId, action] = rest.split('/')
@@ -459,10 +541,7 @@ export class FreeCanvasProxy {
     }
   }
 
-  private async saveChannels(
-    request: IncomingMessage,
-    response: ServerResponse
-  ): Promise<void> {
+  private async saveChannels(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const parsed = parseJson(await readBody(request).catch(() => Buffer.alloc(0)))
     const record = asRecord(parsed)
     const channels = Array.isArray(record?.channels) ? record.channels : null
@@ -482,11 +561,7 @@ export class FreeCanvasProxy {
       clientId: record.clientId
     })
     if (saved.status >= 400) {
-      return sendJson(
-        response,
-        saved.status,
-        saved.body ?? { error: { code: 'STORAGE_INVALID' } }
-      )
+      return sendJson(response, saved.status, saved.body ?? { error: { code: 'STORAGE_INVALID' } })
     }
     const savedBody = asRecord(saved.body)
     const savedChannels =
@@ -518,9 +593,8 @@ export class FreeCanvasProxy {
         headers['content-type'] = 'application/json'
         headers['content-length'] = String(body.byteLength)
       }
-      const outgoing = forwardRequest(
+      const outgoing = openUpstreamRequest(
         {
-          protocol: 'http:',
           hostname: target.hostname,
           port: target.port,
           path: `${target.pathname}${target.search}`,
@@ -536,6 +610,9 @@ export class FreeCanvasProxy {
           upstream.once('error', reject)
         }
       )
+      outgoing.setTimeout(FORWARD_HEADERS_TIMEOUT_MS, () => {
+        outgoing.destroy(new Error('The workbench did not answer in time'))
+      })
       outgoing.once('error', reject)
       if (body) outgoing.write(body)
       outgoing.end()
@@ -560,9 +637,8 @@ export class FreeCanvasProxy {
       const target = new URL(request.url ?? '/', this.upstreamUrl())
       const headers = forwardHeaders(request, target, target.host)
       headers['content-length'] = String(body.byteLength)
-      const outgoing = forwardRequest(
+      const outgoing = openUpstreamRequest(
         {
-          protocol: 'http:',
           hostname: target.hostname,
           port: target.port,
           path: `${target.pathname}${target.search}`,
@@ -576,6 +652,9 @@ export class FreeCanvasProxy {
           upstream.once('error', resolve)
         }
       )
+      outgoing.setTimeout(FORWARD_HEADERS_TIMEOUT_MS, () => {
+        outgoing.destroy(new Error('The workbench did not answer in time'))
+      })
       outgoing.once('error', (error) => {
         log.app.warn('free canvas proxy forward failed', {
           detail: redactSecretText(error.message)
@@ -777,20 +856,130 @@ export class FreeCanvasProxy {
     return canvasTask(task.operationId, 'pending')
   }
 
+  /** Serves the bundled 3D director page and its assets from the local app resources. */
+  private async serveDirectorAsset(
+    requestPath: string,
+    response: ServerResponse,
+    headOnly: boolean
+  ): Promise<void> {
+    const root = this.directorAssetsDirectory
+    if (!root) return sendEmpty(response, 404)
+    let relativePath: string
+    try {
+      relativePath = decodeURIComponent(
+        requestPath === '/director' ? 'index.html' : requestPath.slice(DIRECTOR_PATH_PREFIX.length)
+      )
+    } catch {
+      return sendEmpty(response, 400)
+    }
+    if (!relativePath) relativePath = 'index.html'
+    if (relativePath.includes('\0') || relativePath.split('/').some((part) => part === '..')) {
+      return sendEmpty(response, 404)
+    }
+    const resolvedRoot = path.resolve(root)
+    const filePath = path.resolve(resolvedRoot, relativePath)
+    if (!filePath.startsWith(resolvedRoot + path.sep)) return sendEmpty(response, 404)
+    try {
+      const data = await readFile(filePath)
+      const contentType =
+        DIRECTOR_CONTENT_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream'
+      response.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Length': String(data.byteLength),
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff'
+      })
+      response.end(headOnly ? undefined : data)
+    } catch {
+      sendEmpty(response, 404)
+    }
+  }
+
+  /**
+   * The workbench script is served through the proxy so the merged 3D director
+   * node and the removed plugin settings tab apply without touching the bundled
+   * package files. The upstream body is requested uncompressed before patching.
+   */
+  private forwardPatchedCanvasBundle(
+    request: IncomingMessage,
+    response: ServerResponse
+  ): Promise<void> {
+    return new Promise((resolve) => {
+      const target = new URL(request.url ?? '/', this.upstreamUrl())
+      const headers = forwardHeaders(request, target, target.host)
+      headers['accept-encoding'] = 'identity'
+      delete headers['if-none-match']
+      delete headers['if-modified-since']
+      const fail = (): void => {
+        log.app.warn('free canvas bundle forward failed')
+        sendJson(response, 502, { error: { code: 'MODEL_UNAVAILABLE' } })
+        resolve()
+      }
+      const outgoing = openUpstreamRequest(
+        {
+          hostname: target.hostname,
+          port: target.port,
+          path: `${target.pathname}${target.search}`,
+          method: 'GET',
+          headers
+        },
+        (upstream) => {
+          const chunks: Buffer[] = []
+          upstream.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)))
+          upstream.once('end', () => {
+            const status = upstream.statusCode ?? 502
+            const original = Buffer.concat(chunks)
+            if (status !== 200) {
+              response.writeHead(status, upstream.headers)
+              response.end(original)
+              resolve()
+              return
+            }
+            const source = original.toString('utf8')
+            const patch = patchCanvasBundle(source)
+            if (!patch.pluginTabRemoved && !this.patchAnchorWarned) {
+              this.patchAnchorWarned = true
+              log.app.warn('free canvas bundle patch anchors missing')
+            }
+            const body = Buffer.from(patch.source, 'utf8')
+            const responseHeaders: OutgoingHttpHeaders = { ...upstream.headers }
+            delete responseHeaders['content-encoding']
+            delete responseHeaders['content-length']
+            delete responseHeaders['etag']
+            delete responseHeaders['transfer-encoding']
+            responseHeaders['content-length'] = String(body.byteLength)
+            responseHeaders['cache-control'] = 'no-store'
+            response.writeHead(status, responseHeaders)
+            response.end(body)
+            resolve()
+          })
+          upstream.once('error', fail)
+          upstream.setTimeout(FORWARD_IDLE_TIMEOUT_MS, () => {
+            upstream.destroy(new Error('The workbench bundle download stalled'))
+          })
+        }
+      )
+      outgoing.setTimeout(FORWARD_HEADERS_TIMEOUT_MS, () => {
+        outgoing.destroy(new Error('The workbench did not answer in time'))
+      })
+      outgoing.once('error', fail)
+      outgoing.end()
+    })
+  }
+
   private forward(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const body =
       request.method === 'GET' || request.method === 'HEAD'
         ? Promise.resolve(Buffer.alloc(0))
-        : readBody(request)
+        : readBody(request, MAX_REQUEST_BODY_BYTES)
     return body.then(
       (bytes) =>
         new Promise<void>((resolve) => {
           const target = new URL(request.url ?? '/', this.upstreamUrl())
           const headers = forwardHeaders(request, target, target.host)
           if (bytes.byteLength) headers['content-length'] = String(bytes.byteLength)
-          const outgoing = forwardRequest(
+          const outgoing = openUpstreamRequest(
             {
-              protocol: 'http:',
               hostname: target.hostname,
               port: target.port,
               path: `${target.pathname}${target.search}`,
@@ -802,8 +991,14 @@ export class FreeCanvasProxy {
               upstream.pipe(response)
               upstream.once('end', resolve)
               upstream.once('error', resolve)
+              upstream.setTimeout(FORWARD_IDLE_TIMEOUT_MS, () => {
+                upstream.destroy(new Error('The workbench response stalled'))
+              })
             }
           )
+          outgoing.setTimeout(FORWARD_HEADERS_TIMEOUT_MS, () => {
+            outgoing.destroy(new Error('The workbench did not answer in time'))
+          })
           outgoing.once('error', (error) => {
             log.app.warn('free canvas proxy forward failed', {
               detail: redactSecretText(error.message)

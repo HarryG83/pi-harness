@@ -10,7 +10,11 @@ import {
 import { APP_LANGUAGES } from '../constants/language'
 import { MASCOT_STYLE_ID_PATTERN } from '../constants/mascot'
 import { scenePreferencesSchema } from '../market/theme-scene'
-import { normalizeNavOrder } from '../constants/navigation'
+import {
+  normalizeNavHidden,
+  normalizeNavOrder,
+  normalizeNavOverflow
+} from '../constants/navigation'
 import { normalizeMediaSettings } from '../media/settings'
 import { normalizeDesktopPetSettings } from '../pet/desktop'
 import { APP_THEMES } from '../constants/theme'
@@ -28,7 +32,11 @@ import { customSkinSelectionSchema } from './custom-skin'
 import { CHAT_PARTICIPANT_NAME_MAX_LENGTH } from '../constants/chat-participants'
 import { normalizeNoProgressTimeoutMs } from '../workspace/no-progress-timeout'
 import { normalizeSmartCompaction } from '../workspace/smart-compaction'
-import { celebrationChatIntent, GIFT_OCCASIONS, MAX_CELEBRATION_CHAT_INPUT_LENGTH } from '../workspace/celebration-gift'
+import {
+  celebrationChatIntent,
+  GIFT_OCCASIONS,
+  MAX_CELEBRATION_CHAT_INPUT_LENGTH
+} from '../workspace/celebration-gift'
 import {
   isBase64ImageWithinLimits,
   MAX_ATTACHED_IMAGE_BASE64_LENGTH
@@ -80,28 +88,27 @@ export const giftCollectibleSchema = giftGreetingSchema.extend({
   collectedAt: z.iso.datetime()
 })
 
-export const generateGiftSchema = z.strictObject({
-  occasion: giftOccasionSchema,
-  locale: z.enum(APP_LANGUAGES).exclude(['auto']),
-  message: z
-    .string()
-    .trim()
-    .max(MAX_CELEBRATION_CHAT_INPUT_LENGTH),
-  model: z
-    .strictObject({
-      providerKey: providerKeySchema,
-      modelId: z
-        .string()
-        .trim()
-        .min(1)
-        .max(256)
-        .regex(/^[^\r\n\0]+$/u)
-    })
-    .optional()
-}).refine(({ message, occasion }) => celebrationChatIntent(message) === occasion, {
-  path: ['message'],
-  message: 'Expected a matching gift request'
-})
+export const generateGiftSchema = z
+  .strictObject({
+    occasion: giftOccasionSchema,
+    locale: z.enum(APP_LANGUAGES).exclude(['auto']),
+    message: z.string().trim().max(MAX_CELEBRATION_CHAT_INPUT_LENGTH),
+    model: z
+      .strictObject({
+        providerKey: providerKeySchema,
+        modelId: z
+          .string()
+          .trim()
+          .min(1)
+          .max(256)
+          .regex(/^[^\r\n\0]+$/u)
+      })
+      .optional()
+  })
+  .refine(({ message, occasion }) => celebrationChatIntent(message) === occasion, {
+    path: ['message'],
+    message: 'Expected a matching gift request'
+  })
 
 export const systemPathSchema = z
   .string()
@@ -194,6 +201,8 @@ const appSettingsFields = {
   composerFireEnabled: z.boolean(),
   desktopPet: z.unknown().transform((v) => normalizeDesktopPetSettings(v)),
   navOrder: z.array(z.unknown()).max(32).transform(normalizeNavOrder),
+  navHidden: z.array(z.unknown()).max(32).transform(normalizeNavHidden),
+  navOverflow: z.array(z.unknown()).max(32).transform(normalizeNavOverflow),
   media: z.unknown().transform((v) => normalizeMediaSettings(v))
 }
 

@@ -221,6 +221,13 @@ SOFTWARE.
 - Character OC “溟月”: 上善无形. The source collection's asset notice restricts these additional animations to personal, non-commercial use with attribution and source retained; it describes the terms as CC BY-NC-SA-like. Its MIT code license does not replace those asset-specific terms.
 - The original asset notice and project license are retained in the pet pack as `dsh-pet-indesktop-NOTICE.txt` and `dsh-pet-indesktop-LICENSE.txt`.
 
+## Infinite Canvas 3D director node
+
+- Project: [esncy/infinite-canvas-director-plugin](https://github.com/esncy/infinite-canvas-director-plugin)
+- License: GNU Affero General Public License v3.0 (AGPL-3.0).
+- Used as: the built-in “3D 导演台” canvas node adapted under `src/main/free-canvas/director-node-client.js` from the plugin's `src/index.js`, merged into the Infinite Canvas node menu.
+- The director page, scripts and model assets bundled at `resources/free-canvas/director/` are taken from [tigerowo/infinite-canvas](https://github.com/tigerowo/infinite-canvas) (`web/public/director`) under its AGPL-3.0 license. The bundled 3D model notice (`UE Mannequin (Retopology)`, SKETCHFAB Standard) is retained at `resources/free-canvas/director/models/ue-mannequin-retopology.license.txt`.
+
 ## Our Free Model
 
 - Source: https://github.com/Ebony-Vinyl/dsh-our-free-model

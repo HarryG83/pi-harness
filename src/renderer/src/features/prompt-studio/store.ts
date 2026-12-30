@@ -1,6 +1,12 @@
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { PROMPT_STUDIO_SPECS } from '@shared/prompt-studio/specs'
+import {
+  promptTaskHasTextPart,
+  promptTaskLocksDescription,
+  promptTaskPreset,
+  promptTaskRequestText
+} from '@shared/prompt-studio/task-presets'
 import type { PromptStudioTask } from '@shared/prompt-studio/types'
 import {
   NO_PROMPT_STUDIO_PROMPT_LIMIT,
@@ -68,6 +74,49 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
   const writerModelKey = ref('')
   const writerModels = shallowRef<PromptWriterModel[]>([])
   const description = ref('')
+  /**
+   * The user's own character text for the `character-sheet-text` task; it sits
+   * below the read-only sheet layout and is the only design source.
+   */
+  const descriptionText = ref('')
+  /**
+   * The text the user was typing before a fixed-task template replaced it, so
+   * switching back to another task gives the draft back. Not reactive state:
+   * it is only read when the task changes.
+   */
+  let taskDraft = ''
+  /** The fixed template currently written into `description`, or ''. */
+  let taskPresetApplied = ''
+  /** The task the template was applied for. */
+  let presetTask: PromptStudioTask | '' = ''
+
+  /** The full request text of the current task, exactly what generate() sends. */
+  const resolvedDescription = computed(() =>
+    promptTaskRequestText(
+      task.value,
+      promptTaskHasTextPart(task.value) ? descriptionText.value : description.value
+    )
+  )
+
+  /**
+   * A task with a fixed request text fills the description box with it. The box
+   * is read-only in that state; switching away restores the previous draft.
+   */
+  function applyTaskPreset(next: PromptStudioTask | ''): void {
+    if (next === presetTask) return
+    presetTask = next
+    if (taskPresetApplied && description.value === taskPresetApplied) {
+      description.value = taskDraft
+    }
+    taskDraft = ''
+    taskPresetApplied = promptTaskLocksDescription(next) ? promptTaskPreset(next) : ''
+    if (taskPresetApplied) {
+      taskDraft = description.value
+      description.value = taskPresetApplied
+    }
+  }
+
+  watch(task, (next) => applyTaskPreset(next))
   const instruction = ref('')
   const images = shallowRef<PromptStudioImage[]>([])
   const result = shallowRef<PromptStudioResult | null>(null)
@@ -220,6 +269,12 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
 
   function reset(): void {
     description.value = ''
+    descriptionText.value = ''
+    if (taskPresetApplied) {
+      // Keep the fixed template of a preset task: the box stays read-only.
+      taskDraft = ''
+      description.value = taskPresetApplied
+    }
     instruction.value = ''
     images.value = []
     result.value = null
@@ -255,7 +310,7 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
   }
 
   async function generate(): Promise<void> {
-    const text = description.value.trim()
+    const text = resolvedDescription.value.trim()
     if (running.value || !text) return
     running.value = true
     error.value = ''
@@ -294,7 +349,7 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
       const next = await callApi(() =>
         getApi().promptStudio.adjust({
           modelSlug: modelSlug.value,
-          description: description.value.trim(),
+          description: resolvedDescription.value.trim(),
           targetLanguage: locale(),
           maxPromptLength: modelPromptLimit.value ?? NO_PROMPT_STUDIO_PROMPT_LIMIT,
           result: {
@@ -336,6 +391,8 @@ export const usePromptStudio = defineStore('prompt-studio', () => {
     writerModelKey,
     writerModels,
     description,
+    descriptionText,
+    resolvedDescription,
     instruction,
     images,
     result,

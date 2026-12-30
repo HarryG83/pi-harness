@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_NAV_ORDER, NAV_ITEM_IDS, moveNavItem, normalizeNavOrder } from './navigation'
+import {
+  DEFAULT_NAV_ORDER,
+  DEFAULT_NAV_OVERFLOW,
+  NAV_ITEM_IDS,
+  moveNavItem,
+  normalizeNavHidden,
+  normalizeNavOrder,
+  normalizeNavOverflow
+} from './navigation'
 
 describe('navigation order', () => {
   it('defaults to workspace first and keeps settings last', () => {
@@ -59,6 +67,28 @@ describe('navigation order', () => {
       'skills',
       'settings'
     ])
+  })
+
+  it('normalizes hidden nav items and keeps Settings pinned', () => {
+    expect(normalizeNavHidden(undefined)).toEqual([])
+    expect(normalizeNavHidden(['skills', 'ghost', 'images', 'workspace', 'skills'])).toEqual([
+      'workspace',
+      'media',
+      'skills'
+    ])
+    expect(normalizeNavHidden(['settings', 'git'])).toEqual(['git'])
+  })
+
+  it('normalizes More-menu items with a default for older settings', () => {
+    expect(normalizeNavOverflow(undefined)).toEqual(DEFAULT_NAV_OVERFLOW)
+    expect(normalizeNavOverflow('git')).toEqual(DEFAULT_NAV_OVERFLOW)
+    expect(normalizeNavOverflow([])).toEqual([])
+    expect(normalizeNavOverflow(['skills', 'ghost', 'images', 'workspace', 'skills'])).toEqual([
+      'workspace',
+      'media',
+      'skills'
+    ])
+    expect(normalizeNavOverflow(['settings', 'git'])).toEqual(['git'])
   })
 
   it('moves an item within bounds and no-ops otherwise', () => {

@@ -14,6 +14,11 @@
  * - `edit`: attribute disentanglement — change exactly what was named, hold
  *   everything else at input fidelity — plus the size/canvas decision.
  * - `from-reference`: images as evidence for a new frame, not as an edit target.
+ * - `character-sheet`: the reference images are the only design source, and
+ *   the frame is a two-band turnaround sheet (face close-ups over a headless
+ *   full-body front / side / back view).
+ * - `character-sheet-text`: the same sheet, but the user's own text is the only
+ *   design source; the sheet is written from that text alone.
  *
  * Character budgets are not restated here: the caller puts the ceiling into the
  * engine rules, and every procedure says to obey it.
@@ -136,6 +141,55 @@ const FROM_REFERENCE = `### 工序：参考图是依据，不是编辑对象
 - 画面内部要自洽：阴影背离光源、反射对得上前面的东西、相邻物体比例一致。`
 
 /* ------------------------------------------------------------------ */
+/* character-sheet                                                     */
+/* ------------------------------------------------------------------ */
+
+const CHARACTER_SHEET = `### 工序：角色三视图设定稿（参考图是唯一设定依据）
+
+这次输出的是专业级角色三视图设定参考图。附上的角色参考图是唯一设定依据：角色的五官特征、发型结构、肤色、体型、服装款式、配色、材质、配饰和整体气质全部按参考图来写，不得擅自改动或再设计。
+
+先读图，再动笔
+- 先把参考图里真实看得见的每一项写下来：发型（发色、分界线、长度、层次、刘海与发束走向）、五官（眼型、瞳色、眉形、鼻型、唇形、脸型）、肤色、体型比例；服装的每一件（内搭、外套、下装、鞋履）写明颜色、材质、款式、图案与穿法；每一件配饰写明位置与外形。
+- 参考图上没有的东西一律不加：不加道具、不加背景、不改配色、不换款式、不补设计。
+- 多张参考图时，用 <image1>(<这张图是什么>) 点明每张图各自提供了哪部分设定；单张图就直接写「参考图中的角色」。
+- 真的看不到图时才可以说明无法读取参考图；能看到图却写「未能读取参考图」，或因此自行补定角色外观和服装，都是错误输出。确实看不清的局部，就在 note 里说明是哪一处。
+
+版面（上下两大区域，纯白背景，画面干净无杂物）
+- 上侧区域：角色的正面和侧面面部特写，两幅并排。面部特写必须严格保持角色的五官特征与发型结构。
+- 下侧区域：角色无头全身三视图，按正面、侧面、背面依次从左到右排列。全身三视图在锁骨处水平干净截断，没有头部和头发，完整展示服装、身形与鞋履，站姿端正。
+- 全身三视图必须严格保持角色的服装款式、配饰与整体气质，与上侧特写完全一致。
+
+写法
+- 逐区写满：先写整体版面（竖向设计稿、纯白背景）、上侧面部特写的两幅各写一句、下侧三视图的每一幅各写位置与朝向，再把读到的每一项设定写进对应区域，最后写光线与质感。
+- 位置短语写在句首：画面左上、画面上方偏左、上方中央、画面上方偏右、下三分之一、左侧、中央、右侧、画面四边留白。
+- 质感：超写实质感，电影感柔和光影，细节清晰，高精度建模参考风格；构图平衡，信息排版专业规范，适合作为角色设定集与美术参考图。
+- 负面要求写进 negative（该模型支持负面词时）：不要更改角色设定，不要添加无关道具或背景，不要夸张动作，不要艺术化滤镜，不要低清、模糊、变形、透视错误、肢体错位、重复五官或多余人物。
+
+画幅：设定稿版面需要横向宽度，按画幅决策给横向比例（如 3:2 或 4:3），比例只写在 params 里，不写进 prompt 正文。`
+
+const CHARACTER_SHEET_TEXT = `### 工序：角色三视图设定稿（用户输入文本是唯一设定依据）
+
+这次输出的是专业级角色三视图设定参考图。用户输入的角色设定文本是唯一设定依据：角色的五官特征、发型结构、肤色、体型、服装款式、配色、材质、配饰和整体气质全部按这段文本写，不得擅自改动或再设计。
+
+先读文本，再动笔
+- 先把用户文本里写明的每一项设定写下来：发型（发色、分界线、长度、层次、刘海与发束走向）、五官（眼型、瞳色、眉形、鼻型、唇形、脸型）、肤色、体型比例；服装的每一件（内搭、外套、下装、鞋履）写明颜色、材质、款式、图案与穿法；每一件配饰写明位置与外形。
+- 文本里没有写到的部分由你按这款设定风格补全到具体（发色层次、材质、鞋履、配饰等），但不得改变文本已经写明的任何一项。
+- 不加道具、不加背景、不改配色、不换款式、不补设计。
+
+版面（上下两大区域，纯白背景，画面干净无杂物）
+- 上侧区域：角色的正面和侧面面部特写，两幅并排。面部特写必须严格保持角色的五官特征与发型结构。
+- 下侧区域：角色无头全身三视图，按正面、侧面、背面依次从左到右排列。全身三视图在锁骨处水平干净截断，没有头部和头发，完整展示服装、身形与鞋履，站姿端正。
+- 全身三视图必须严格保持角色的服装款式、配饰与整体气质，与上侧特写完全一致。
+
+写法
+- 逐区写满：先写整体版面（横向设计稿、纯白背景）、上侧面部特写的两幅各写一句、下侧三视图的每一幅各写位置与朝向，再把上面读到的每一项设定写进对应区域，最后写光线与质感。
+- 位置短语写在句首：画面左上、画面上方偏左、上方中央、画面上方偏右、下三分之一、左侧、中央、右侧、画面四边留白。
+- 质感：超写实质感，电影感柔和光影，细节清晰，高精度建模参考风格；构图平衡，信息排版专业规范，适合作为角色设定集与美术参考图。
+- 负面要求写进 negative（该模型支持负面词时）：不要更改角色设定，不要添加无关道具或背景，不要夸张动作，不要艺术化滤镜，不要低清、模糊、变形、透视错误、肢体错位、重复五官或多余人物。
+
+画幅：设定稿版面需要横向宽度，按画幅决策给横向比例（如 3:2 或 4:3），比例只写在 params 里，不写进 prompt 正文。`
+
+/* ------------------------------------------------------------------ */
 /* size decision                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -150,6 +204,13 @@ const EDIT_SIZE_WITH_CANVAS = `画幅决策（写进 params 的 aspect_ratio）
 · 换脸/换头 → 取身体那张图；换装 → 取人物那张图；风格迁移 → 取内容那张图。
 · 合影、合照这类没有天然画布的多图任务 → 3:2。
 · 扩图（向右/左扩就变宽、上下扩就变高、四边扩则保持原比例），按扩展方向推算新比例，并明说这是扩图。`
+
+/** The turnaround sheet is a wide layout, so it takes a landscape ratio. */
+const SHEET_SIZE = `画幅决策（写进 params 的 aspect_ratio）
+- 用户指定了比例或具体像素尺寸（1920x1080 → 16:9）就用用户的。
+- 「2K」「4K」「8K」是清晰度要求，不是画幅线索。
+- 其余情况用横向比例承载上下两区的版面：3:2，且只能是目标模型接受的比例。
+- 比例只出现在 params 里，不要写进 prompt 正文，也不要写分辨率和像素数。`
 
 const SIZE_WITHOUT_CANVAS = `画幅决策（写进 params 的 aspect_ratio）
 - 用户指定了比例或具体像素尺寸（1920x1080 → 16:9）就用用户的。
@@ -204,6 +265,14 @@ export function buildProcedure(context: ProcedureContext): string {
     lines.push(FROM_REFERENCE)
     lines.push('')
     lines.push(ratiosKnown ? SIZE_WITH_CANVAS : SIZE_UNKNOWN_RATIOS)
+  } else if (task === 'character-sheet') {
+    lines.push(CHARACTER_SHEET)
+    lines.push('')
+    lines.push(ratiosKnown ? SHEET_SIZE : SIZE_UNKNOWN_RATIOS)
+  } else if (task === 'character-sheet-text') {
+    lines.push(CHARACTER_SHEET_TEXT)
+    lines.push('')
+    lines.push(ratiosKnown ? SHEET_SIZE : SIZE_UNKNOWN_RATIOS)
   } else {
     lines.push(TEXT_TO_IMAGE)
     lines.push('')

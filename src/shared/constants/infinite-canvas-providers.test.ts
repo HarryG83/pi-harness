@@ -47,6 +47,12 @@ describe('recommended providers from infinite-canvas', () => {
     // Custom providers stay selectable after the recommended ones.
     const custom = sections.find((section) => section.group === 'custom')
     expect(custom?.presets.map((preset) => preset.id)).toContain('openai-compatible')
+    // The menu keeps the upstream infinite-canvas order (APIMart before ModelGo).
+    expect(sections[0]?.presets.map((preset) => preset.id).slice(0, 3)).toEqual([
+      'kunrouai',
+      'apimart',
+      'modelgo'
+    ])
     // Searching the category name also finds the recommended providers.
     const found = buildAddCatalog(PROVIDER_PRESETS, 'infinite-canvas')
     expect(found.flatMap((section) => section.presets.map((preset) => preset.id))).toEqual(

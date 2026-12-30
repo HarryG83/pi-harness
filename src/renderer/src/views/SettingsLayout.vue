@@ -12,6 +12,7 @@ import {
   Server,
   AppWindow,
   Archive,
+  ArchiveArrowUp,
   CloudUpload,
   Code2,
   Eraser,
@@ -106,6 +107,12 @@ const menuItems = computed(() => {
       label: t('settings.sessionCleanup.title'),
       icon: Eraser
     },
+    {
+      id: 'archived-sessions',
+      to: '/settings/archived-sessions',
+      label: t('settings.archivedSessions.title'),
+      icon: ArchiveArrowUp
+    },
     { id: 'config', to: '/settings/config', label: t('nav.config'), icon: FileCode2 },
     { id: 'paths', to: '/settings/paths', label: t('settings.manualPaths'), icon: FolderOpen },
     { id: 'backup', to: '/settings/backup', label: t('settings.backup'), icon: Archive },
@@ -139,7 +146,7 @@ const groups = computed(() => {
   const ids: Record<string, string[]> = {
     preferences: ['general', 'ai', 'voice', 'shortcuts', 'nav', 'mascot', 'desktop-pet', 'market'],
     agents: ['instructions', 'mcp', 'web-search', 'image-host', 'subagents'],
-    workspace: ['overview', 'workspace', 'session-cleanup'],
+    workspace: ['overview', 'workspace', 'session-cleanup', 'archived-sessions'],
     system: ['remote', 'config', 'paths', 'backup', 'diagnostics', 'about', 'developer']
   }
   return Object.entries(ids)

@@ -4,19 +4,19 @@
   "description": "Operational Superset Harness and Desktop Control Plane for Pi Coding Agent",
   "productName": "Pi-Harness",
   "author": {
-    "name": "wangmiao",
-    "email": "tuziling84@gmail.com",
-    "url": "https://github.com/wangmiaozero"
+    "name": "HarryG83",
+    "email": "423829230@qq.com",
+    "url": "https://github.com/HarryG83"
   },
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wangmiaozero/pi-harness.git"
+    "url": "git+https://github.com/HarryG83/pi-harness.git"
   },
-  "homepage": "https://github.com/wangmiaozero/pi-harness",
+  "homepage": "https://github.com/HarryG83/pi-harness",
   "bugs": {
-    "url": "https://github.com/wangmiaozero/pi-harness/issues",
-    "email": "tuziling84@gmail.com"
+    "url": "https://github.com/HarryG83/pi-harness/issues",
+    "email": "423829230@qq.com"
   },
   "private": true,
   "main": "./out/main/index.js",

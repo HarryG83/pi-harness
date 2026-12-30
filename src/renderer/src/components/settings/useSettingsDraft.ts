@@ -4,7 +4,14 @@ import { useI18n } from 'vue-i18n'
 import type { AppSettings } from '@shared/ipc/api-types'
 import { DEFAULT_MASCOT_STYLE } from '@shared/constants/mascot'
 import { defaultDesktopPetSettings } from '@shared/pet/desktop'
-import { DEFAULT_NAV_ORDER, normalizeNavOrder } from '@shared/constants/navigation'
+import {
+  DEFAULT_NAV_HIDDEN,
+  DEFAULT_NAV_ORDER,
+  DEFAULT_NAV_OVERFLOW,
+  normalizeNavHidden,
+  normalizeNavOrder,
+  normalizeNavOverflow
+} from '@shared/constants/navigation'
 import { useSettingsStore } from '@renderer/stores/settings'
 import {
   DEFAULT_ASSISTANT_NAME,
@@ -70,7 +77,9 @@ export function useSettingsDraft(): SettingsDraft {
     screenMotionEnabled: false,
     composerFireEnabled: false,
     desktopPet: defaultDesktopPetSettings(),
-    navOrder: [...DEFAULT_NAV_ORDER]
+    navOrder: [...DEFAULT_NAV_ORDER],
+    navHidden: [...DEFAULT_NAV_HIDDEN],
+    navOverflow: [...DEFAULT_NAV_OVERFLOW]
   })
 
   /** Serialized snapshot of what was last persisted, for echo/external-change detection. */
@@ -90,7 +99,9 @@ export function useSettingsDraft(): SettingsDraft {
         ...s,
         userName: normalizeUserName(s.userName),
         assistantName: normalizeAssistantName(s.assistantName),
-        navOrder: normalizeNavOrder(s.navOrder)
+        navOrder: normalizeNavOrder(s.navOrder),
+        navHidden: normalizeNavHidden(s.navHidden),
+        navOverflow: normalizeNavOverflow(s.navOverflow)
       }
       const serialized = JSON.stringify(incoming)
       if (serialized === JSON.stringify(draft.value)) {

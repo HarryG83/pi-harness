@@ -298,6 +298,35 @@ test('project menu pin, rename, open, reveal, export, archive and remove are sco
     .getByTestId(/^workspace-project-\d+$/)
     .filter({ hasText: 'Project Alpha' })
   await expect(renamedProject).toBeVisible()
+
+  // Archived chats are grouped by project in Settings → Archived sessions.
+  await page.locator('a[href="#/settings"]').click()
+  await page.getByTestId('settings-section-archived-sessions').click()
+  const archivedGroup = page
+    .getByTestId(/^archived-project-/)
+    .filter({ hasText: 'Project Alpha' })
+  await expect(archivedGroup).toBeVisible()
+  await expect(archivedGroup.getByTestId(`archived-session-${idA}`)).toContainText('only-project-a')
+  await expect(archivedGroup.getByTestId(`archived-session-${idA2}`)).toContainText('second-chat-a')
+  await expect(page.getByTestId(`archived-session-${idB}`)).toHaveCount(0)
+  await page.getByTestId(`archived-session-restore-${idA}`).click()
+  await expect(page.getByTestId(`archived-session-${idA}`)).toHaveCount(0)
+  await expect(archivedGroup.getByTestId(`archived-session-${idA2}`)).toBeVisible()
+  await page.locator('a[href="#/workspace"]').click()
+  await page.getByTestId('workspace-section-workspace').click()
+  await expect(page.getByTestId(`session-row-${idA}`)).toBeVisible()
+  await page
+    .getByTestId(/^workspace-project-\d+$/)
+    .filter({ hasText: 'Project Alpha' })
+    .click({ button: 'right' })
+  await chooseAction(electronApp, 'archive-chats')
+  await page
+    .getByRole('dialog', { name: /归档聊天|Archive chats/ })
+    .getByRole('button', { name: /归档聊天|Archive chats/, exact: true })
+    .click()
+  await expect(page.getByTestId(`session-row-${idA}`)).toHaveCount(0)
+  await expect(page.getByTestId(`session-row-${idA2}`)).toHaveCount(0)
+
   await chooseAction(electronApp, 'remove')
   await renamedProject.click({ button: 'right' })
   await page

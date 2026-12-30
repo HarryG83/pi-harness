@@ -338,6 +338,25 @@ export const useWorkspaceStore = defineStore('workspace', () => {
           Number(isDefaultWorkspace(a.projectRoot)) - Number(isDefaultWorkspace(b.projectRoot))
       )
   })
+  // Sessions the user archived, grouped by the project they belong to.
+  const archivedProjectGroups = computed<SessionProjectGroup[]>(() => {
+    const archived = new Set(archivedSessionIds.value)
+    const archivedSessions = sessions.items
+      .filter((session) => archived.has(session.id))
+      .map((session) => {
+        const primary = sessionFolders(session)[0]
+        return primary
+          ? { ...session, projectRoot: primary.resolvedPath, projectKey: primary.id }
+          : session
+      })
+    return groupSessionsByProject(archivedSessions)
+      .map((group) => ({
+        ...group,
+        name: projectSettings.value[group.projectKey]?.name || group.name
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  })
+
   // Every source root across all workspace projects, in stable project order.
   const gitRoots = computed(() => {
     const roots: Array<{ id: string; name: string; path: string }> = []
@@ -996,6 +1015,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     pinnedSessionIds.value = pinnedSessionIds.value.filter((id) => id !== sessionId)
     closeSessionTabs(new Set([sessionId]))
     if (sessions.currentId === sessionId) sessions.selectSession(null)
+    persist()
+  }
+
+  function unarchiveSession(sessionId: string) {
+    archivedSessionIds.value = archivedSessionIds.value.filter((id) => id !== sessionId)
     persist()
   }
 
@@ -2047,6 +2071,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     pinnedProjectKeys,
     pinnedSessionIds,
     archivedSessionIds,
+    archivedProjectGroups,
     removedProjectKeys,
     listedPath,
     contentRevision,
@@ -2074,6 +2099,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     isSessionPinned,
     setSessionPinned,
     archiveSession,
+    unarchiveSession,
     archiveProjectSessions,
     forgetSession,
     pruneUnavailableSessionTabs,

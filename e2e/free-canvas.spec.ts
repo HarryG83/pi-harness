@@ -59,6 +59,100 @@ test.describe('Free Canvas', () => {
     expect(canvasRootText).not.toContain('暂时无法读取或保存')
     expect(canvasRootText).not.toContain('暂时无法打开工作台')
 
+    const canvasEval = (source: string) =>
+      electronApp.evaluate(async ({ webContents }, script) => {
+        const content = webContents
+          .getAllWebContents()
+          .find((item) => item.getURL().startsWith('http://127.0.0.1:'))
+        if (!content) throw new Error('canvas web contents missing')
+        return content.executeJavaScript(script)
+      }, source)
+
+    // The canvas settings dialog no longer offers the plugin manager tab.
+    expect(
+      await canvasEval(
+        "(() => { const button = document.querySelector('button[title=\"配置\"]'); if (!(button instanceof HTMLElement)) throw new Error('config button missing'); button.click(); return true })()"
+      )
+    ).toBe(true)
+    const settingsTabs = () =>
+      canvasEval(
+        'Array.from(document.querySelectorAll(\'[role="dialog"] [role="tab"]\')).map((el) => el.getAttribute(\'title\'))'
+      )
+    await expect.poll(async () => ((await settingsTabs()) ?? []).length).toBeGreaterThan(0)
+    expect(await settingsTabs()).toEqual(expect.arrayContaining(['渠道', '偏好设置']))
+    expect(await settingsTabs()).not.toContain('插件')
+    await canvasEval(
+      '(() => { const close = document.querySelector(\'[role="dialog"] button[aria-label="关闭"]\'); if (close instanceof HTMLElement) close.click(); return true })()'
+    )
+    await expect
+      .poll(() => canvasEval('Boolean(document.querySelector(\'[role="dialog"]\'))'))
+      .toBe(false)
+
+    // The 3D director node is part of the regular canvas create menu, not a plugin.
+    await canvasEval(
+      "(() => { const mode = Array.from(document.querySelectorAll('[aria-label=\"首页模式\"] button')).find((el) => el.textContent && el.textContent.trim() === '画布'); if (!(mode instanceof HTMLElement)) throw new Error('canvas mode button missing'); mode.click(); return true })()"
+    )
+    await expect
+      .poll(() =>
+        canvasEval(
+          "Boolean(Array.from(document.querySelectorAll('button')).find((el) => el.textContent && el.textContent.includes('新建画布')))"
+        )
+      )
+      .toBe(true)
+    await canvasEval(
+      "(() => { const create = Array.from(document.querySelectorAll('button')).find((el) => el.textContent && el.textContent.includes('新建画布')); if (!(create instanceof HTMLElement)) throw new Error('new canvas button missing'); create.click(); return true })()"
+    )
+    await expect.poll(() => canvasEval("location.pathname.startsWith('/canvas/')")).toBe(true)
+    await expect
+      .poll(() =>
+        canvasEval(
+          'Boolean(document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2))'
+        )
+      )
+      .toBe(true)
+    await canvasEval(
+      "(() => { const x = window.innerWidth / 2; const y = window.innerHeight / 2; const target = document.elementFromPoint(x, y); if (!target) throw new Error('canvas center missing'); target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 })); return true })()"
+    )
+    const createMenuText = () =>
+      canvasEval(
+        "Array.from(document.querySelectorAll('[data-canvas-no-zoom]')).map((el) => el.textContent || '').join('\\n')"
+      )
+    await expect.poll(createMenuText).toContain('3D 导演台')
+    expect(await createMenuText()).toContain('选择节点')
+    expect(await createMenuText()).not.toContain('扩展节点')
+    await canvasEval(
+      "(() => { const item = Array.from(document.querySelectorAll('[data-canvas-no-zoom] button')).find((el) => el.textContent && el.textContent.includes('3D 导演台')); if (!(item instanceof HTMLElement)) throw new Error('director menu item missing'); item.click(); return true })()"
+    )
+    await expect
+      .poll(() =>
+        canvasEval(
+          "Array.from(document.querySelectorAll('[data-node-id]')).some((el) => (el.textContent || '').includes('打开导演台'))"
+        )
+      )
+      .toBe(true)
+
+    // Opening the director loads the bundled local page and assets without external requests.
+    await canvasEval(
+      "(() => { const button = Array.from(document.querySelectorAll('[data-node-id] button')).find((el) => el.textContent && el.textContent.includes('打开导演台')); if (!(button instanceof HTMLElement)) throw new Error('open director button missing'); button.click(); return true })()"
+    )
+    await expect
+      .poll(() =>
+        canvasEval(
+          "Boolean(document.querySelector('iframe[title=\"3D导演台\"]')) && !document.body.textContent.includes('正在加载 3D 导演台')"
+        )
+      )
+      .toBe(true)
+    expect(await canvasEval("document.body.textContent.includes('导演台加载失败')")).toBe(false)
+    expect(
+      await canvasEval(
+        "Array.from(document.querySelectorAll('iframe[title=\"3D导演台\"]')).map((frame) => frame.getAttribute('srcdoc') || '').join('')"
+      )
+    ).not.toContain('cdn.jsdelivr.net')
+
+    await canvasEval(
+      "(() => { const close = Array.from(document.querySelectorAll('button')).find((el) => el.textContent === '关闭导演台'); if (close instanceof HTMLElement) close.click(); return true })()"
+    )
+
     // The workbench keeps a storage event socket open; a dropped upgrade makes
     // it report that storage is unavailable.
     const storageEvents = await electronApp.evaluate(async ({ webContents }) => {

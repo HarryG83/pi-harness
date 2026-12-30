@@ -112,7 +112,11 @@ import {
 } from '@shared/constants/mascot'
 import { scenePreferencesSchema } from '@shared/market/theme-scene'
 import { installAppMenu } from '../window/app-menu'
-import { normalizeNavOrder } from '@shared/constants/navigation'
+import {
+  normalizeNavHidden,
+  normalizeNavOrder,
+  normalizeNavOverflow
+} from '@shared/constants/navigation'
 import { normalizeAppTheme, themeAppearance } from '@shared/constants/theme'
 import { normalizeAppIconPreference } from '@shared/constants/app-icon'
 import { normalizeAssistantName, normalizeUserName } from '@shared/constants/chat-participants'
@@ -308,11 +312,7 @@ export function registerIpc(services: Services): Services {
   )
   ipcMain.handle(IPC_INVOKE.celebrationGiftGenerate, (_event, ...args) =>
     wrap(async () => {
-      const [input] = parseInput(
-        z.tuple([generateGiftSchema]),
-        args,
-        'Invalid gift request'
-      )
+      const [input] = parseInput(z.tuple([generateGiftSchema]), args, 'Invalid gift request')
       return services.celebrationGift.generate(input)
     })
   )
@@ -943,6 +943,8 @@ export function registerIpc(services: Services): Services {
       current.assistantName = normalizeAssistantName(current.assistantName)
       current.appIcon = normalizeAppIconPreference(current.appIcon)
       current.navOrder = normalizeNavOrder(current.navOrder)
+      current.navHidden = normalizeNavHidden(current.navHidden)
+      current.navOverflow = normalizeNavOverflow(current.navOverflow)
       if (current.themeScenes !== undefined) {
         current.themeScenes = scenePreferencesSchema.safeParse(current.themeScenes).data ?? {}
       }
@@ -970,6 +972,8 @@ export function registerIpc(services: Services): Services {
         settings.themeScenes = scenePreferencesSchema.safeParse(settings.themeScenes).data ?? {}
       }
       settings.navOrder = normalizeNavOrder(settings.navOrder)
+      settings.navHidden = normalizeNavHidden(settings.navHidden)
+      settings.navOverflow = normalizeNavOverflow(settings.navOverflow)
       await settingsStore.write(settings)
       // Media output is the app's own folder or an absolute folder the user
       // typed here: create it and grant write access instead of failing at save

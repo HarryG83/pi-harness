@@ -582,6 +582,34 @@ describe('workspace projects', () => {
     expect(workspace.pinnedSessionIds).toEqual([])
   })
 
+  it('groups archived sessions by project and clears them on unarchive', () => {
+    const workspace = useWorkspaceStore()
+    const sessions = useSessionStore()
+    const rootA = '/code/a'
+    const rootB = '/code/b'
+    sessions.items = [
+      session('a-old', rootA, '2026-01-01T00:00:00.000Z'),
+      session('a-new', rootA, '2026-01-03T00:00:00.000Z'),
+      session('b-only', rootB, '2026-01-02T00:00:00.000Z'),
+      session('active', rootA, '2026-01-04T00:00:00.000Z')
+    ]
+
+    workspace.archiveSession('a-old')
+    workspace.archiveSession('a-new')
+    workspace.archiveSession('b-only')
+
+    const groups = workspace.archivedProjectGroups
+    expect(groups.map((group) => group.name)).toEqual(['a', 'b'])
+    expect(groups[0]?.sessions.map((item) => item.id)).toEqual(['a-new', 'a-old'])
+    expect(groups[1]?.sessions.map((item) => item.id)).toEqual(['b-only'])
+    expect(groups.flatMap((group) => group.sessions.map((item) => item.id))).not.toContain('active')
+
+    workspace.unarchiveSession('a-new')
+
+    expect(workspace.archivedSessionIds).toEqual(['a-old', 'b-only'])
+    expect(workspace.archivedProjectGroups[0]?.sessions.map((item) => item.id)).toEqual(['a-old'])
+  })
+
   it('removes only the project from the active session and keeps its chat tab', () => {
     const workspace = useWorkspaceStore()
     const sessions = useSessionStore()

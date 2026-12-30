@@ -12,7 +12,7 @@ export const APP_ID = 'dev.pi-harness.app'
 export const APP_VERSION = packageVersion
 export const AUTHOR_WATERMARK = 'wangmiao'
 export const APP_AUTHOR = Object.freeze({ ...packageAuthor })
-export const PROJECT_REPOSITORY_URL = 'https://github.com/wangmiaozero/pi-harness'
+export const PROJECT_REPOSITORY_URL = 'https://github.com/HarryG83/pi-harness'
 export const PROJECT_LINK_URLS = {
   author: APP_AUTHOR.url,
   repository: PROJECT_REPOSITORY_URL

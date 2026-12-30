@@ -111,6 +111,13 @@ export function freeCanvasDataDir(): string {
   return path.join(userData(), 'free-canvas')
 }
 
+/** 3D director page and model assets bundled with the embedded free canvas. */
+export function freeCanvasDirectorDir(): string {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'free-canvas', 'director')
+    : path.resolve(import.meta.dirname, '../../resources/free-canvas/director')
+}
+
 /** Pi-Harness metadata file (Electron userData). */
 export function appMetadataPath(): string {
   return path.join(userData(), 'metadata.json')

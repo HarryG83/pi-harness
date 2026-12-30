@@ -2,8 +2,13 @@
 import { computed, inject } from 'vue'
 import { RotateCcw } from '@lucide/vue'
 import {
+  DEFAULT_NAV_HIDDEN,
+  DEFAULT_NAV_ORDER,
+  DEFAULT_NAV_OVERFLOW,
+  normalizeNavHidden,
   normalizeNavOrder,
-  OVERFLOW_NAV_ITEM_IDS,
+  normalizeNavOverflow,
+  PINNED_NAV_ITEM_IDS,
   type NavItemId
 } from '@shared/constants/navigation'
 import Button from '@renderer/components/ui/Button.vue'
@@ -11,22 +16,45 @@ import NavOrderList from '@renderer/components/settings/NavOrderList.vue'
 import { SETTINGS_DRAFT_KEY } from '@renderer/components/settings/draft-key'
 
 const draft = inject(SETTINGS_DRAFT_KEY)!
+const configurableDefaultOrder = DEFAULT_NAV_ORDER.filter((id) => !PINNED_NAV_ITEM_IDS.includes(id))
 
-const overflowOrder = computed({
+const configurableOrder = computed({
   get: () =>
-    normalizeNavOrder(draft.value.navOrder).filter((id) => OVERFLOW_NAV_ITEM_IDS.includes(id)),
+    normalizeNavOrder(draft.value.navOrder).filter((id) => !PINNED_NAV_ITEM_IDS.includes(id)),
   set: (value: NavItemId[]) => {
     let index = 0
     draft.value.navOrder = normalizeNavOrder(draft.value.navOrder).map((id) =>
-      OVERFLOW_NAV_ITEM_IDS.includes(id) ? value[index++]! : id
+      PINNED_NAV_ITEM_IDS.includes(id) ? id : value[index++]!
     )
   }
 })
-const navOrderIsDefault = computed(() =>
-  overflowOrder.value.every((id, index) => id === OVERFLOW_NAV_ITEM_IDS[index])
+
+const hiddenNavItems = computed({
+  get: () => normalizeNavHidden(draft.value.navHidden),
+  set: (value: NavItemId[]) => {
+    draft.value.navHidden = normalizeNavHidden(value)
+  }
+})
+
+const overflowNavItems = computed({
+  get: () => normalizeNavOverflow(draft.value.navOverflow),
+  set: (value: NavItemId[]) => {
+    draft.value.navOverflow = normalizeNavOverflow(value)
+  }
+})
+
+const navOrderIsDefault = computed(
+  () =>
+    configurableOrder.value.every((id, index) => id === configurableDefaultOrder[index]) &&
+    hiddenNavItems.value.length === 0 &&
+    overflowNavItems.value.length === DEFAULT_NAV_OVERFLOW.length &&
+    overflowNavItems.value.every((id, index) => id === DEFAULT_NAV_OVERFLOW[index])
 )
+
 function resetNavOrder(): void {
-  overflowOrder.value = [...OVERFLOW_NAV_ITEM_IDS]
+  configurableOrder.value = [...configurableDefaultOrder]
+  hiddenNavItems.value = [...DEFAULT_NAV_HIDDEN]
+  overflowNavItems.value = [...DEFAULT_NAV_OVERFLOW]
 }
 </script>
 
@@ -48,6 +76,10 @@ function resetNavOrder(): void {
         {{ $t('settings.navOrderReset') }}
       </Button>
     </div>
-    <NavOrderList v-model="overflowOrder" />
+    <NavOrderList
+      v-model="configurableOrder"
+      v-model:hidden="hiddenNavItems"
+      v-model:overflow="overflowNavItems"
+    />
   </section>
 </template>

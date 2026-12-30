@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { WebSocketServer, WebSocket } from 'ws'
+import { CANVAS_BUNDLE_PATH, DIRECTOR_CLIENT_PATH } from './canvas-bundle-patch'
 import { buildFreeCanvasCatalog, FreeCanvasProxy } from './free-canvas-proxy'
 import type { ModelDefinition, ProviderProfile } from '@shared/types/domain'
 
@@ -303,6 +307,78 @@ describe('FreeCanvasProxy', () => {
     await proxy.stop()
   })
 
+  it('serves the bundled director page and assets from the local proxy', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'pi-canvas-director-'))
+    try {
+      await mkdir(path.join(directory, 'assets'), { recursive: true })
+      await writeFile(path.join(directory, 'index.html'), '<!doctype html><div>3D导演台</div>')
+      await writeFile(path.join(directory, 'assets', 'index.js'), 'export const ok = 1')
+      await writeFile(path.join(directory, 'models.glb'), 'glb')
+      const { deps } = fakeDeps()
+      const proxy = new FreeCanvasProxy(deps, () => 'http://127.0.0.1:1', directory)
+      const url = await proxy.start(0)
+
+      const page = await fetch(`${url}/director/index.html`)
+      expect(page.status).toBe(200)
+      expect(page.headers.get('content-type')).toContain('text/html')
+      expect(await page.text()).toContain('3D导演台')
+
+      const script = await fetch(`${url}/director/assets/index.js`)
+      expect(script.status).toBe(200)
+      expect(script.headers.get('content-type')).toContain('text/javascript')
+      expect(await script.text()).toBe('export const ok = 1')
+
+      const model = await fetch(`${url}/director/models.glb`)
+      expect(model.headers.get('content-type')).toBe('model/gltf-binary')
+
+      expect((await fetch(`${url}/director/missing.js`)).status).toBe(404)
+      expect((await fetch(`${url}/director/%2e%2e%2fsecret.txt`)).status).toBe(404)
+      await proxy.stop()
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('serves the patched workbench bundle and the built-in director node module', async () => {
+    const bundle = 'export{value as x};'
+    const upstream = createServer((request, response) => {
+      const path = (request.url ?? '').split('?')[0]
+      if (path === CANVAS_BUNDLE_PATH) {
+        response.writeHead(200, {
+          'content-type': 'text/javascript; charset=utf-8',
+          'content-encoding': 'identity',
+          etag: '"upstream"'
+        })
+        response.end(bundle)
+        return
+      }
+      response.writeHead(404, { 'content-type': 'text/plain' })
+      response.end('missing')
+    })
+    servers.push(upstream)
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+    const upstreamUrl = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`
+    const { deps } = fakeDeps()
+    const proxy = new FreeCanvasProxy(deps, () => upstreamUrl)
+    const url = await proxy.start(0)
+
+    const bundled = await fetch(`${url}${CANVAS_BUNDLE_PATH}`)
+    const patched = await bundled.text()
+    expect(bundled.status).toBe(200)
+    expect(bundled.headers.get('content-type')).toContain('text/javascript')
+    expect(bundled.headers.get('content-encoding')).toBeNull()
+    expect(bundled.headers.get('etag')).toBeNull()
+    expect(patched.startsWith(bundle)).toBe(true)
+    expect(patched).toContain(DIRECTOR_CLIENT_PATH)
+    expect(patched).toContain('registerNodeDefinitions:mbe')
+
+    const client = await fetch(`${url}${DIRECTOR_CLIENT_PATH}`)
+    expect(client.status).toBe(200)
+    expect(client.headers.get('content-type')).toContain('text/javascript')
+    expect(await client.text()).toContain("type: 'director:scene'")
+    await proxy.stop()
+  })
+
   it('presents the workbench its own origin on forwarded storage writes', async () => {
     const seen: Array<{ path: string; method: string; host?: string; origin?: string }> = []
     const upstream = await listen((path, method, headers) => {
@@ -362,7 +438,10 @@ describe('FreeCanvasProxy', () => {
           if (String(data).startsWith('echo:')) resolve(String(data))
         })
         client.on('error', reject)
-        setTimeout(() => reject(new Error('timed out waiting for tunneled WebSocket')), 5000).unref()
+        setTimeout(
+          () => reject(new Error('timed out waiting for tunneled WebSocket')),
+          5000
+        ).unref()
       })
       expect(echoed).toBe('echo:ping')
       expect(received).toEqual(['ping'])
@@ -477,6 +556,58 @@ describe('FreeCanvasProxy', () => {
     const unsupported = await post('/api/models/execute', { action: 'text', call: {} })
     expect(unsupported.status).toBe(400)
     expect(invokeImageModel).toHaveBeenCalledTimes(2)
+    await proxy.stop()
+  })
+
+  it('keeps large canvas documents writable through the proxy', async () => {
+    const upstream = await listen((path, method) => {
+      if (path === '/api/storage/projects/p1' && method === 'PUT') {
+        return { status: 200, body: { key: 'p1', value: { id: 'p1' } } }
+      }
+      return { status: 200, body: {} }
+    })
+    const { deps } = fakeDeps()
+    const proxy = new FreeCanvasProxy(deps, () => upstream)
+    const url = await proxy.start(0)
+    // The workbench writes documents up to 30 MB; the proxy must not refuse them.
+    const document = JSON.stringify({
+      value: { id: 'p1', nodes: [{ id: 'text', content: 'x'.repeat(12 * 1024 * 1024) }] },
+      clientId: 'client-1'
+    })
+    const response = await fetch(`${url}/api/storage/projects/p1`, {
+      method: 'PUT',
+      headers: {
+        origin: url,
+        'content-type': 'application/json',
+        'x-canvas-client-id': 'client-1'
+      },
+      body: document
+    })
+    expect(response.status).toBe(200)
+    await proxy.stop()
+  })
+
+  it('reads storage with a fresh upstream connection instead of a reused idle one', async () => {
+    const ports: number[] = []
+    const server = createServer((request, response) => {
+      ports.push(request.socket.remotePort ?? 0)
+      response.writeHead(200, { 'content-type': 'application/json', connection: 'keep-alive' })
+      response.end(JSON.stringify({ key: 'state', value: { scripts: [] } }))
+    })
+    servers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const upstream = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const { deps } = fakeDeps()
+    const proxy = new FreeCanvasProxy(deps, () => upstream)
+    const url = await proxy.start(0)
+
+    for (let index = 0; index < 2; index += 1) {
+      const response = await fetch(`${url}/api/storage/scripts/state`)
+      expect(response.status).toBe(200)
+      await response.json()
+    }
+    expect(ports).toHaveLength(2)
+    expect(new Set(ports).size).toBe(2)
     await proxy.stop()
   })
 })

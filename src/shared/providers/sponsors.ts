@@ -1,5 +1,5 @@
 /** People who want to sponsor Pi-Harness write to the maintainer. */
-export const SPONSOR_MAIL = 'mailto:tuziling84@gmail.com?subject=Sponsoring%20Pi-Harness'
+export const SPONSOR_MAIL = 'mailto:423829230@qq.com?subject=Sponsoring%20Pi-Harness'
 
 /** Sponsors already listed in the project README. Tiles open these pages. */
 export const APP_SPONSORS = [

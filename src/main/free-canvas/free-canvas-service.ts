@@ -27,6 +27,8 @@ export interface FreeCanvasServiceOptions {
   getWindow: () => BrowserWindow | null
   /** Pi-Harness providers, models and video service the workbench shares with the media pages. */
   providers?: FreeCanvasProxyDeps
+  /** Bundled 3D director page and assets served through the loopback proxy. */
+  directorAssetsDirectory?: string
   /** Test seams: production resolves the bundled package and forks this runtime. */
   resolveEntry?: () => string
   spawnCanvas?: SpawnCanvas
@@ -236,7 +238,11 @@ export class FreeCanvasService {
   private async startProxy(upstreamUrl: string): Promise<string> {
     const deps = this.options.providers
     if (!deps) return upstreamUrl
-    const proxy = new FreeCanvasProxy(deps, () => this.upstreamUrl ?? upstreamUrl)
+    const proxy = new FreeCanvasProxy(
+      deps,
+      () => this.upstreamUrl ?? upstreamUrl,
+      this.options.directorAssetsDirectory
+    )
     const port = await (this.options.allocatePort ?? allocateLocalPort)()
     try {
       const url = await proxy.start(port)

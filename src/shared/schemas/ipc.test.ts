@@ -132,6 +132,17 @@ describe('IPC schemas', () => {
     expect(appSettingsPatchSchema.safeParse({ navOrder: ['settings'] }).success).toBe(true)
     expect(appSettingsPatchSchema.parse({ navOrder: ['settings'] }).navOrder?.[0]).toBe('settings')
     expect(appSettingsPatchSchema.parse({ navOrder: ['settings'] }).navOrder).toHaveLength(9)
+    expect(appSettingsPatchSchema.safeParse({ navHidden: ['git'] }).success).toBe(true)
+    expect(appSettingsPatchSchema.parse({ navHidden: ['git', 'git', 'ghost'] }).navHidden).toEqual([
+      'git'
+    ])
+    expect(appSettingsPatchSchema.parse({ navHidden: ['settings'] }).navHidden).toEqual([])
+    expect(appSettingsPatchSchema.safeParse({ navOverflow: ['workspace'] }).success).toBe(true)
+    expect(
+      appSettingsPatchSchema.parse({ navOverflow: ['workspace', 'workspace', 'ghost'] }).navOverflow
+    ).toEqual(['workspace'])
+    expect(appSettingsPatchSchema.parse({ navOverflow: [] }).navOverflow).toEqual([])
+    expect(appSettingsPatchSchema.parse({ navOverflow: ['settings'] }).navOverflow).toEqual([])
     expect(appSettingsPatchSchema.safeParse({ density: 'compact' }).success).toBe(false)
     expect(pickKnownAppSettings({ theme: 'dark', density: 'compact' })).toEqual({ theme: 'dark' })
   })

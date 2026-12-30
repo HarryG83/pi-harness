@@ -5,7 +5,11 @@ import { normalizeAgentMode } from '@shared/workspace/agent-mode'
 import { normalizeNoProgressTimeoutMs } from '@shared/workspace/no-progress-timeout'
 import { normalizeMascotStyle } from '@shared/constants/mascot'
 import { scenePreferencesSchema } from '@shared/market/theme-scene'
-import { normalizeNavOrder } from '@shared/constants/navigation'
+import {
+  normalizeNavHidden,
+  normalizeNavOrder,
+  normalizeNavOverflow
+} from '@shared/constants/navigation'
 import { normalizeAppTheme } from '@shared/constants/theme'
 import { normalizeAppIconPreference } from '@shared/constants/app-icon'
 import { normalizeAssistantName, normalizeUserName } from '@shared/constants/chat-participants'
@@ -19,9 +23,7 @@ export function normalizeAppSettingsForRenderer(raw: AppSettings): AppSettings {
   const settings = pickKnownAppSettings(raw)
   settings.theme = normalizeAppTheme(settings.theme)
   settings.macos27Background = normalizeMacOS27Background(settings.macos27Background)
-  settings.macos27BackgroundImage = normalizeMacOS27BackgroundImage(
-    settings.macos27BackgroundImage
-  )
+  settings.macos27BackgroundImage = normalizeMacOS27BackgroundImage(settings.macos27BackgroundImage)
   settings.defaultPermissionMode = normalizePermissionMode(settings.defaultPermissionMode)
   settings.defaultAgentMode = normalizeAgentMode(settings.defaultAgentMode)
   settings.userName = normalizeUserName(settings.userName)
@@ -32,6 +34,8 @@ export function normalizeAppSettingsForRenderer(raw: AppSettings): AppSettings {
     settings.themeScenes = scenePreferencesSchema.safeParse(settings.themeScenes).data ?? {}
   }
   settings.navOrder = normalizeNavOrder(settings.navOrder)
+  settings.navHidden = normalizeNavHidden(settings.navHidden)
+  settings.navOverflow = normalizeNavOverflow(settings.navOverflow)
   settings.noProgressTimeoutMs = normalizeNoProgressTimeoutMs(settings.noProgressTimeoutMs)
   return settings
 }

@@ -28,18 +28,18 @@ export const INFINITE_CANVAS_CHANNEL_PROVIDERS: readonly RecommendedChannelProvi
     website: 'https://kunrouai.com/'
   },
   {
-    id: 'modelgo',
-    name: 'ModelGo',
-    description: '生图生视频API 最新海内外模型 最低至 3 折',
-    baseUrl: 'https://api.modelgo.ai',
-    website: 'https://modelgo.ai/'
-  },
-  {
     id: 'apimart',
     name: 'APIMart',
     description: '低价图片、视频生成 API',
     baseUrl: 'https://api.apimart.ai',
     website: 'https://apimart.ai/'
+  },
+  {
+    id: 'modelgo',
+    name: 'ModelGo',
+    description: '生图生视频API 最新海内外模型 最低至 3 折',
+    baseUrl: 'https://api.modelgo.ai',
+    website: 'https://modelgo.ai/'
   },
   {
     id: 'atlascloud',

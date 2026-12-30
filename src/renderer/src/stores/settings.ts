@@ -10,7 +10,11 @@ import { normalizeAppTheme } from '@shared/constants/theme'
 import { normalizeAppIconPreference } from '@shared/constants/app-icon'
 import { normalizeMascotStyle } from '@shared/constants/mascot'
 import { MASCOT_ENABLED } from '@shared/feature-flags'
-import { normalizeNavOrder } from '@shared/constants/navigation'
+import {
+  normalizeNavHidden,
+  normalizeNavOrder,
+  normalizeNavOverflow
+} from '@shared/constants/navigation'
 import { applyVisualSkin } from '@renderer/utils/visual-skin'
 import { toIpcSettingsPatch } from '@renderer/utils/settings-patch'
 import { normalizePermissionMode } from '@shared/workspace/permission-mode'
@@ -116,6 +120,8 @@ export const useSettingsStore = defineStore('settings', () => {
     }
     value.petSleepMinutes = Math.min(120, Math.max(1, value.petSleepMinutes))
     value.navOrder = normalizeNavOrder(value.navOrder)
+    value.navHidden = normalizeNavHidden(value.navHidden)
+    value.navOverflow = normalizeNavOverflow(value.navOverflow)
     if (!MASCOT_ENABLED) {
       // Mascot-free builds ship neither the Settings section nor the assets.
       value.mascotUnlocked = false
