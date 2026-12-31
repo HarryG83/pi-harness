@@ -15,7 +15,7 @@ import Button from '@renderer/components/ui/Button.vue'
 import Dialog from '@renderer/components/ui/Dialog.vue'
 import SettingsFeedback from './SettingsFeedback.vue'
 import { useSettingsAction } from './useSettingsAction'
-const { t } = useI18n()
+const { t, tm } = useI18n()
 const { busy, error, message, run } = useSettingsAction()
 const hosts = ref<RemoteHost[]>([]),
   loaded = ref(false),
@@ -30,6 +30,10 @@ const activeId = ref(''),
   prompt = ref('')
 const approvals = ref<RemoteApproval[]>([])
 const permission = ref<Record<string, 'ask' | 'accept-edits' | 'auto'>>({})
+const guideSteps = computed(
+  () => (tm('agentSettings.remoteGuideSteps') as { title: string; body: string }[]) ?? []
+)
+const guideNotes = computed(() => (tm('agentSettings.remoteGuideNotes') as string[]) ?? [])
 const activeHost = computed(() => hosts.value.find((h) => h.id === activeId.value))
 const selectedSession = computed(() => sessions.value.find((s) => s.id === sessionId.value))
 let timer: ReturnType<typeof setInterval> | undefined,
@@ -348,6 +352,22 @@ watch(open, (value) => {
           >
         </div>
       </form>
+    </section>
+    <section
+      class="feature-card mt-6 border-t border-[var(--border-subtle)] pt-5"
+      data-testid="remote-guide"
+    >
+      <h2>{{ t('agentSettings.remoteGuide') }}</h2>
+      <p class="feature-hint">{{ t('agentSettings.remoteGuideIntro') }}</p>
+      <div class="mt-4 space-y-4">
+        <div v-for="step in guideSteps" :key="step.title">
+          <h3 class="mb-1 text-sm font-semibold">{{ step.title }}</h3>
+          <p class="feature-hint whitespace-pre-wrap">{{ step.body }}</p>
+        </div>
+      </div>
+      <ul class="feature-hint mt-4 list-disc space-y-1 pl-5">
+        <li v-for="note in guideNotes" :key="note">{{ note }}</li>
+      </ul>
     </section>
     <Dialog v-model:open="open" :title="t('agentSettings.pairHost')" wide
       ><div class="agent-settings">

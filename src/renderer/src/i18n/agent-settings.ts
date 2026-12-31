@@ -256,6 +256,37 @@ export const agentSettingsEn = {
   noProjects: 'No projects are registered on this host.',
   noSessions: 'No conversations yet.',
   invalidJson: 'Enter a valid JSON object.',
+  remoteGuide: 'How to use remote hosts',
+  remoteGuideIntro:
+    'Remote hosts let this app drive the Pi agent running on another machine. The remote machine must be running pi-host and stay reachable.',
+  remoteGuideSteps: [
+    {
+      title: '1. Start pi-host on the target machine',
+      body: 'This page only acts as a client and does not start any service. Start pi-host on the remote machine first, then note the WebSocket address and pairing or device token it provides. To reach it through a tunnel, forward the port with SSH and use a localhost address.'
+    },
+    {
+      title: '2. Pair the host',
+      body: 'Choose “Pair host” and fill in the host name, the pi-host WebSocket address and the pairing token. The address must end with /v1/racp/ws; use wss:// for remote machines, and ws:// only for localhost, 127.0.0.1 or [::1]. The token is verified when you pair and then stored in the system credential store; it is never shown again.'
+    },
+    {
+      title: '3. Connect and manage',
+      body: 'Paired hosts appear in the list as disconnected. Choosing “Connect” starts the connection and shows the host version; “Disconnect” ends it, and the remove button deletes the host together with its stored credential after confirmation.'
+    },
+    {
+      title: '4. Work in the remote conversation',
+      body: 'After connecting, choose “Open conversations”: pick a project, then a conversation in it, or create a remote conversation first. The message log shows the conversation history (user, assistant and other messages). Enter a prompt at the bottom to send it to the remote assistant, or choose “Stop” to end the running turn. The panel refreshes itself every 3 seconds while visible, and you can also refresh manually.'
+    },
+    {
+      title: '5. Approval requests',
+      body: 'When the remote assistant needs approval, a card appears with the request summary. For tool requests, approve or deny directly; for other requests, choose the permission mode first (for example ask, accept-edits or auto), then approve or reject. Expired or changed approvals must be refreshed before responding.'
+    }
+  ],
+  remoteGuideNotes: [
+    'The pi-host on the target machine must be running and reachable; otherwise pairing or connecting fails. Each address can only be added once.',
+    'Handshake failures usually mean the pi-host version is incompatible or the token is wrong.',
+    'If the remote host refuses a request, check its permissions and status.',
+    'Disconnecting or removing a host clears the open conversation panel and the entered token.'
+  ],
   version: 'Version',
   lastConnected: 'Last connected',
   off: 'Off',
@@ -510,6 +541,37 @@ export const agentSettingsZh: typeof agentSettingsEn = {
   noProjects: '此主机尚未注册项目。',
   noSessions: '暂无会话。',
   invalidJson: '请输入有效的 JSON 对象。',
+  remoteGuide: '远程主机使用说明',
+  remoteGuideIntro:
+    '远程主机用于在本机操作另一台机器上运行的 Pi 智能体。目标机器需要预先运行 pi-host 并保持可连接。',
+  remoteGuideSteps: [
+    {
+      title: '1. 在目标机器运行 pi-host',
+      body: '本页面只是客户端，不会启动任何服务。请先在目标机器上运行 pi-host，取得它提供的 WebSocket 地址和配对令牌或设备令牌。若通过隧道访问，先用 SSH 转发端口，再使用 localhost 地址。'
+    },
+    {
+      title: '2. 配对主机',
+      body: '点击“配对主机”，填写主机名称、pi-host WebSocket 地址和配对令牌。地址必须以 /v1/racp/ws 结尾：远程机器使用 wss://，仅 localhost、127.0.0.1、[::1] 可使用 ws://。令牌在配对时校验一次，随后保存在系统凭据存储中，不再回显。'
+    },
+    {
+      title: '3. 连接与管理',
+      body: '配对成功后主机会出现在列表中，初始为未连接。点击“连接”建立连接并显示主机版本；点击“断开连接”结束连接；点击删除按钮会在确认后移除主机及其保存的凭据。'
+    },
+    {
+      title: '4. 在远程会话中工作',
+      body: '连接后点击“打开会话”：选择项目，再选择其中的会话；没有会话时先“新建远程会话”。对话区显示历史消息（用户、助手等）；在底部输入提示词发送给远程助手，也可以点击“停止”中断正在运行的任务。面板可见时每 3 秒自动刷新，也可手动刷新。'
+    },
+    {
+      title: '5. 处理审批请求',
+      body: '远程助手需要批准时会出现审批卡片并显示请求摘要。工具类请求直接批准或拒绝；其他请求需先选择权限模式（如 ask、accept-edits、auto），再批准或拒绝。审批内容过期或发生变化时，需要先刷新会话再处理。'
+    }
+  ],
+  remoteGuideNotes: [
+    '目标机器上的 pi-host 必须正在运行且可连接，否则配对或连接会失败；同一地址只能添加一次。',
+    '握手失败通常表示 pi-host 版本不兼容或令牌不正确。',
+    '远程主机拒绝请求时，请检查它的权限和状态。',
+    '断开连接或移除主机会清空当前会话面板和已输入的令牌。'
+  ],
   version: '版本',
   lastConnected: '上次连接',
   off: '关闭',
